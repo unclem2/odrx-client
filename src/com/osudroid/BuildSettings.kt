@@ -38,11 +38,12 @@ object BuildSettings {
      * The signature to use when skipping hardware attestation.
      */
     @JvmStatic
-    val DEBUG_ATTESTATION_SIGN = ""
+    val DEBUG_ATTESTATION_SIGN = "attestation-disabled"
 
     /**
-     * Whether to skip hardware attestation.
+     * Whether to skip hardware attestation. Always on until the server gets attestation support:
+     * the challenge endpoint and signature verification do not exist there yet.
      */
     @JvmStatic
-    val DEBUG_SKIP_ATTESTATION = BuildConfig.DEBUG && DEBUG_ATTESTATION_SIGN.isNotEmpty()
+    val DEBUG_SKIP_ATTESTATION = true
 }
