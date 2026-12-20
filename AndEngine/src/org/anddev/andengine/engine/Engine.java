@@ -23,6 +23,8 @@ import org.anddev.andengine.opengl.font.FontManager;
 import org.anddev.andengine.opengl.texture.TextureManager;
 import org.anddev.andengine.opengl.texture.atlas.bitmap.BitmapTextureAtlasTextureRegionFactory;
 import org.anddev.andengine.opengl.util.GLHelper;
+import org.anddev.andengine.opengl.view.PresentedFrameBatch;
+import org.anddev.andengine.opengl.view.PresentedFrameTracker;
 import org.anddev.andengine.sensor.SensorDelay;
 import org.anddev.andengine.sensor.accelerometer.AccelerometerData;
 import org.anddev.andengine.sensor.accelerometer.AccelerometerSensorOptions;
@@ -34,6 +36,7 @@ import org.anddev.andengine.sensor.orientation.IOrientationListener;
 import org.anddev.andengine.sensor.orientation.OrientationData;
 import org.anddev.andengine.sensor.orientation.OrientationSensorOptions;
 import org.anddev.andengine.util.Debug;
+import org.anddev.andengine.util.annotation.GLThread;
 import org.anddev.andengine.util.constants.TimeConstants;
 
 import android.annotation.SuppressLint;
@@ -81,6 +84,32 @@ public class Engine implements SensorEventListener, OnTouchListener, ITouchEvent
 	private float mSecondsElapsedTotal = 0;
 
 	private final State mThreadLocker = new State();
+
+	// BEGIN osu!droid modified: optionally release the update thread after the buffer swap
+	/**
+	 * Whether the update thread is released after the buffer swap rather than right after drawing. Written from any
+	 * thread, read by the GL thread.
+	 */
+	private volatile boolean mReleaseUpdateAfterSwap = false;
+
+	/**
+	 * Whether the frame that was last drawn deferred releasing the update thread to {@link #onFrameSwapped(GL10)}.
+	 * Only accessed by the GL thread.
+	 */
+	private boolean mUpdateReleasePending = false;
+	// END osu!droid modified
+
+	// BEGIN osu!droid modified: presented frame tracking
+	/**
+	 * The tracker whose presented frames are handed to {@link #onPresentedFrames(PresentedFrameBatch)}.
+	 * <p>
+	 * Set before the GL thread starts drawing.
+	 */
+	private PresentedFrameTracker mPresentedFrameTracker;
+
+	@GLThread
+	private final PresentedFrameBatch mPresentedFrameBatch = new PresentedFrameBatch();
+	// END osu!droid modified
 
 	private final UpdateThread mUpdateThread = new UpdateThread();
 
@@ -511,6 +540,13 @@ public class Engine implements SensorEventListener, OnTouchListener, ITouchEvent
 
 		threadLocker.waitUntilCanDraw();
 
+		// BEGIN osu!droid modified: presented frame tracking
+		if (this.mPresentedFrameTracker != null) {
+			this.mPresentedFrameTracker.drainInto(this.mPresentedFrameBatch);
+			this.onPresentedFrames(this.mPresentedFrameBatch);
+		}
+		// END osu!droid modified
+
 		this.mTextureManager.updateTextures(pGL);
 		this.mFontManager.updateFonts(pGL);
 		if(GLHelper.EXTENSIONS_VERTEXBUFFEROBJECTS) {
@@ -519,8 +555,56 @@ public class Engine implements SensorEventListener, OnTouchListener, ITouchEvent
 
 		this.onDrawScene(pGL);
 
-		threadLocker.notifyCanUpdate();
+		// BEGIN osu!droid modified: optionally release the update thread after the buffer swap
+		// Latch the setting for this frame, so that toggling it between here and onFrameSwapped() cannot leave the
+		// update thread waiting forever.
+		this.mUpdateReleasePending = this.mReleaseUpdateAfterSwap;
+
+		if (!this.mUpdateReleasePending) {
+			threadLocker.notifyCanUpdate();
+		}
+		// END osu!droid modified
 	}
+
+	// BEGIN osu!droid modified: presented frame tracking
+	/**
+	 * Sets the tracker whose presented frames are handed to {@link #onPresentedFrames(PresentedFrameBatch)}.
+	 */
+	public void setPresentedFrameTracker(final PresentedFrameTracker pTracker) {
+		this.mPresentedFrameTracker = pTracker;
+	}
+
+	/**
+	 * Called with the frames presented since the previous draw phase, while the update thread is held back.
+	 * <p>
+	 * Only called during the draw phase, and only if a tracker was set.
+	 */
+	@GLThread
+	protected void onPresentedFrames(final PresentedFrameBatch pBatch) {
+	}
+	// END osu!droid modified
+
+	// BEGIN osu!droid modified: optionally release the update thread after the buffer swap
+	public void onFrameSwapped(final GL10 pGL) {
+		if (!this.mUpdateReleasePending) {
+			return;
+		}
+
+		this.mUpdateReleasePending = false;
+		this.mThreadLocker.notifyCanUpdate();
+	}
+
+	/**
+	 * Sets whether the update thread is held back until the drawn frame has been swapped (including any vertical sync
+	 * wait the surface does after swapping), instead of being released as soon as drawing is done.
+	 * <p>
+	 * When the surface waits for vertical sync after swapping, this makes the next update sample input right after
+	 * vertical sync instead of a frame earlier, at the cost of no longer overlapping the next update with the swap.
+	 */
+	public void setReleaseUpdateAfterSwap(final boolean enabled) {
+		this.mReleaseUpdateAfterSwap = enabled;
+	}
+	// END osu!droid modified
 
 	protected void onDrawScene(final GL10 pGL) {
 		final Camera camera = this.getCamera();

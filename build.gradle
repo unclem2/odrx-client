@@ -1,7 +1,7 @@
 buildscript {
     ext {
         kotlin_version = '2.1.10'
-        room_version = '2.6.1'
+        room_version = '2.7.2'
     }
     repositories {
         google()
@@ -9,7 +9,7 @@ buildscript {
     }
 
     dependencies {
-        classpath 'com.android.tools.build:gradle:8.2.2'
+        classpath 'com.android.tools.build:gradle:8.13.2'
         classpath 'com.google.gms:google-services:4.4.2'
         classpath 'com.google.firebase:firebase-crashlytics-gradle:3.0.3'
         classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
@@ -19,7 +19,7 @@ buildscript {
 }
 
 plugins {
-    id 'com.google.devtools.ksp' version '2.0.10-1.0.24'
+    id 'com.google.devtools.ksp' version '2.1.10-1.0.31'
 }
 
 allprojects {
@@ -58,8 +58,8 @@ apply plugin: 'androidx.room'
 
 android {
     namespace 'ru.nsu.ccfit.zuev.osuplus'
-    compileSdk 34
-    ndkVersion '22.1.7171670'
+    compileSdk 36
+    ndkVersion '30.0.16248370'
 
     defaultConfig {
         minSdkVersion 24
@@ -200,8 +200,10 @@ android {
 dependencies {
     implementation project(':AndEngine')
     implementation project(':LibBASS')
+    implementation project(':FFmpeg')
     implementation 'androidx.legacy:legacy-support-v4:1.0.0'
     implementation 'androidx.preference:preference:1.2.1'
+    implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.6.1'
     implementation 'com.google.android.material:material:1.11.0'
     implementation 'com.google.firebase:firebase-crashlytics:19.4.0'
     implementation 'com.google.firebase:firebase-analytics:22.2.0'
@@ -220,21 +222,20 @@ dependencies {
 
     // Tools
     implementation "org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0"
-    implementation 'com.github.Reco1I:Toolkt:1.0.24'
     implementation 'commons-io:commons-io:2.18.0'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.14.1'
+    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.1'
 
     // Multiplayer
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.1'
     implementation "org.jetbrains.kotlin:kotlin-reflect:$kotlin_version"
-    implementation ('io.socket:socket.io-client:2.1.1') {
+    implementation ('io.socket:socket.io-client:2.1.2') {
         exclude group: 'org.json', module: 'json'
     }
 
     // Video playback
-    implementation "androidx.media3:media3-exoplayer:1.4.1"
-    implementation files('libs/media3-decoder-ffmpeg.aar')
+    implementation "androidx.media3:media3-exoplayer:1.11.1"
 
     // Room
     implementation "androidx.room:room-runtime:$room_version"

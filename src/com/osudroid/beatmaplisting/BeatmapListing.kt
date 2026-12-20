@@ -1,10 +1,10 @@
 package com.osudroid.beatmaplisting
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.os.Bundle
 import android.util.Log
-import android.view.Choreographer
-import android.view.Choreographer.FrameCallback
 import android.view.ContextThemeWrapper
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -26,15 +26,17 @@ import androidx.core.text.buildSpannedString
 import androidx.core.text.color
 import androidx.core.view.forEach
 import androidx.core.view.get
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.RecyclerView.OnScrollListener
 import com.edlplan.ui.fragment.BaseFragment
 import com.google.android.material.progressindicator.CircularProgressIndicator
 import com.osudroid.BuildSettings
-import com.reco1l.framework.bass.URLBassStream
 import com.reco1l.framework.net.IFileRequestObserver
 import com.reco1l.framework.net.JsonArrayRequest
+import com.reco1l.framework.net.UnsuccessfulResponseException
+import com.reco1l.framework.net.WebRequest
 import com.osudroid.beatmaplisting.BeatmapMirrorSearchRequestModel.OrderType
 import com.osudroid.beatmaplisting.BeatmapMirrorSearchRequestModel.SortType
 import com.osudroid.ui.OsuColors
@@ -42,9 +44,9 @@ import com.osudroid.utils.mainThread
 import com.reco1l.osu.ui.Option
 import com.reco1l.osu.ui.SelectDialog
 import com.reco1l.osu.ui.SelectDropdown
-import com.reco1l.toolkt.android.cornerRadius
-import com.reco1l.toolkt.android.dp
-import com.reco1l.toolkt.android.drawableLeft
+import com.reco1l.framework.android.cornerRadius
+import com.reco1l.framework.android.dp
+import com.reco1l.framework.android.drawableLeft
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,30 +54,27 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.SupervisorJob
-import ru.nsu.ccfit.zuev.audio.Status
+import kotlinx.coroutines.withContext
 import ru.nsu.ccfit.zuev.osu.Config
-import ru.nsu.ccfit.zuev.osu.GlobalManager
-import ru.nsu.ccfit.zuev.osu.MainScene.MusicOption
 import ru.nsu.ccfit.zuev.osu.ToastLogger
 import ru.nsu.ccfit.zuev.osuplus.R
-import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.TimeZone
-import kotlinx.coroutines.CancellationException
 import ru.nsu.ccfit.zuev.osu.RankedStatus
 
 
-class BeatmapListing : BaseFragment(),
+class BeatmapListing(private val initialLink: BeatmapLink? = null) : BaseFragment(),
     IFileRequestObserver,
     OnEditorActionListener,
-    OnKeyListener,
-    FrameCallback {
+    OnKeyListener {
 
 
     override val layoutID = R.layout.beatmap_downloader_fragment
 
 
-    private val adapter = BeatmapSetAdapter()
+    private val previewPlayer = BeatmapPreviewPlayer()
+
+    private val adapter = BeatmapSetAdapter(previewPlayer)
 
     private val searchScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
@@ -86,7 +85,7 @@ class BeatmapListing : BaseFragment(),
         override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
 
             // When the end is reach, load more.
-            if (!recyclerView.canScrollVertically(1) && dy > 0) {
+            if (lookupLink == null && !recyclerView.canScrollVertically(1) && dy > 0) {
                 offset += 50
                 search(true)
             }
@@ -99,6 +98,17 @@ class BeatmapListing : BaseFragment(),
     private var pendingRequest: Job? = null
 
     private var offset = 0
+
+    /**
+     * Incremented on the main thread whenever a new [search] or [lookup] starts. Results of requests that started
+     * before the latest one are discarded.
+     */
+    private var requestGeneration = 0
+
+    /**
+     * The link currently being looked up. Non-null means the listing is in lookup mode.
+     */
+    private var lookupLink: BeatmapLink? = null
 
 
     private lateinit var indicator: CircularProgressIndicator
@@ -121,6 +131,15 @@ class BeatmapListing : BaseFragment(),
     }
 
 
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            previewPlayer.beatmapSetId.collect { adapter.updatePreviewButtons() }
+        }
+    }
+
+
     override fun onLoadView() {
 
         val itemWidth = resources.getDimension(R.dimen.beatmap_downloader_item_width)
@@ -134,7 +153,7 @@ class BeatmapListing : BaseFragment(),
         recyclerView.adapter = adapter
 
         retryButton = findViewById(R.id.refresh)!!
-        retryButton.setOnClickListener { search(true) }
+        retryButton.setOnClickListener { lookupLink?.let(::lookup) ?: search(true) }
 
         searchBox = findViewById(R.id.search)!!
         searchBox.setOnEditorActionListener(this)
@@ -162,12 +181,12 @@ class BeatmapListing : BaseFragment(),
                 .setOnSelectListener { value ->
                     value as Int
                     if (value != mirror.ordinal) {
-                        mirror = BeatmapMirror.entries[Config.getInt("beatmapMirror", 0)]
+                        mirror = BeatmapMirror.entries[value]
 
                         logoView.text = mirror.description
                         logoView.drawableLeft = requireContext().getDrawable(mirror.logoResource)
 
-                        search(false)
+                        lookupLink?.let(::lookup) ?: search(false)
                     }
                 }
                 .setTitle("Select a beatmap mirror")
@@ -195,27 +214,15 @@ class BeatmapListing : BaseFragment(),
         }
 
 
-        search(false)
-
-        previewPlayCount = 0
-        Choreographer.getInstance().postFrameCallback(this)
+        initialLink?.let(::lookup) ?: search(false)
     }
 
 
-    override fun doFrame(frameTimeNanos: Long) {
+    private fun lookup(link: BeatmapLink) {
+        lookupLink = link
+        adapter.pendingAutoOpen = null
 
-        // Restoring play count in case it's preventing user from play another preview.
-        if (previewPlayCount >= 2 && System.currentTimeMillis() - lastTimePreviewPlayed > 5000) {
-            previewPlayCount = 0
-        }
-
-        if (!isDetached) {
-            Choreographer.getInstance().postFrameCallback(this)
-        }
-    }
-
-
-    fun search(keepData: Boolean) {
+        val generation = ++requestGeneration
 
         mainThread {
             indicator.visibility = VISIBLE
@@ -225,11 +232,100 @@ class BeatmapListing : BaseFragment(),
         pendingRequest?.cancel()
         pendingRequest = searchScope.launch(CoroutineExceptionHandler { _, throwable ->
 
-            ToastLogger.showText("Failed to connect to server, please check your internet connection.", false)
+            if (throwable is UnsuccessfulResponseException && throwable.code == 404) {
+                mainThread {
+                    if (generation != requestGeneration) {
+                        return@mainThread
+                    }
 
-            Log.e("BeatmapListing", "Failed to connect to beatmap mirror.", throwable)
+                    ToastLogger.showText("Beatmap not found on ${mirror.description}.", true)
+                    indicator.visibility = GONE
+                }
+
+                return@CoroutineExceptionHandler
+            }
 
             mainThread {
+                if (generation != requestGeneration) {
+                    return@mainThread
+                }
+
+                ToastLogger.showText("Failed to connect to server, please check your internet connection.", false)
+
+                Log.e("BeatmapListing", "Failed to connect to beatmap mirror.", throwable)
+
+                indicator.visibility = GONE
+                retryButton.visibility = VISIBLE
+            }
+        }) {
+            offset = 0
+
+            mainThread {
+                if (generation != requestGeneration) {
+                    return@mainThread
+                }
+
+                val itemCount = adapter.data.size
+                adapter.data.clear()
+                adapter.notifyItemRangeRemoved(0, itemCount)
+            }
+
+            ensureActive()
+
+            val beatmapSet = when (link) {
+                is BeatmapLink.Beatmap -> mirror.handleBeatmapLink(link.beatmapId)
+                is BeatmapLink.BeatmapSet -> mirror.handleBeatmapsetLink(link.beatmapSetId)
+            }
+
+            ensureActive()
+
+            mainThread {
+                if (generation != requestGeneration) {
+                    return@mainThread
+                }
+
+                if (beatmapSet.beatmaps.isEmpty()) {
+                    ToastLogger.showText("This beatmapset has no osu!standard difficulties.", true)
+                    indicator.visibility = GONE
+                    return@mainThread
+                }
+
+                if (!adapter.hasAutoOpened) {
+                    adapter.pendingAutoOpen = beatmapSet.id to (link as? BeatmapLink.Beatmap)?.beatmapId
+                }
+
+                adapter.data.add(beatmapSet)
+                adapter.notifyItemInserted(0)
+                indicator.visibility = GONE
+            }
+
+            pendingRequest = null
+        }
+    }
+
+    fun search(keepData: Boolean) {
+        lookupLink = null
+        adapter.pendingAutoOpen = null
+
+        val generation = ++requestGeneration
+
+        mainThread {
+            indicator.visibility = VISIBLE
+            retryButton.visibility = GONE
+        }
+
+        pendingRequest?.cancel()
+        pendingRequest = searchScope.launch(CoroutineExceptionHandler { _, throwable ->
+
+            mainThread {
+                if (generation != requestGeneration) {
+                    return@mainThread
+                }
+
+                ToastLogger.showText("Failed to connect to server, please check your internet connection.", false)
+
+                Log.e("BeatmapListing", "Failed to connect to beatmap mirror.", throwable)
+
                 indicator.visibility = GONE
                 retryButton.visibility = VISIBLE
             }
@@ -239,6 +335,10 @@ class BeatmapListing : BaseFragment(),
                 offset = 0
 
                 mainThread {
+                    if (generation != requestGeneration) {
+                        return@mainThread
+                    }
+
                     val itemCount = adapter.data.size
                     adapter.data.clear()
                     adapter.notifyItemRangeRemoved(0, itemCount)
@@ -265,8 +365,15 @@ class BeatmapListing : BaseFragment(),
                 ensureActive()
 
                 mainThread {
+                    if (generation != requestGeneration) {
+                        return@mainThread
+                    }
+
+                    // Insert at the current size rather than the mirror's paging offset, since filtering can make pages
+                    // shorter than the page size.
+                    val start = adapter.data.size
                     adapter.data.addAll(beatmapSets)
-                    adapter.notifyItemRangeInserted(offset, beatmapSets.size)
+                    adapter.notifyItemRangeInserted(start, beatmapSets.size)
                     indicator.visibility = GONE
                 }
             }
@@ -274,19 +381,6 @@ class BeatmapListing : BaseFragment(),
             pendingRequest = null
         }
     }
-
-    fun stopPreviews(shouldResumeMusic: Boolean) {
-        if (!::recyclerView.isInitialized) {
-            return
-        }
-
-        recyclerView.forEach { view ->
-
-            val holder = recyclerView.getChildViewHolder(view) as BeatmapSetViewHolder
-            holder.stopPreview(shouldResumeMusic)
-        }
-    }
-
 
     override fun onEditorAction(v: TextView?, actionId: Int, event: KeyEvent?): Boolean {
 
@@ -309,18 +403,12 @@ class BeatmapListing : BaseFragment(),
     }
 
 
-    override fun show() {
-        isPlayingMusic = GlobalManager.getInstance().songService.status == Status.PLAYING
-        super.show()
-    }
-
     override fun dismiss() {
-
-        stopPreviews(true)
 
         pendingRequest?.cancel()
 
         mainThread {
+            previewPlayer.stop()
             super.dismiss()
             current = null
         }
@@ -343,22 +431,6 @@ class BeatmapListing : BaseFragment(),
                 Config.setInt("beatmapMirror", value.ordinal)
             }
 
-        /**
-         * Whether is a beatmap preview music playing or not.
-         */
-        var isPlayingMusic = false
-            private set
-
-        /**
-         * The last time a song preview was played in milliseconds.
-         */
-        var lastTimePreviewPlayed = 0L
-
-        /**
-         * The count of previews played within a short time (5 seconds).
-         */
-        var previewPlayCount = 0
-
     }
 
 }
@@ -367,13 +439,17 @@ class BeatmapListing : BaseFragment(),
 
 // Information
 
-class BeatmapSetDetails(val beatmapSet: BeatmapSetModel, val holder: BeatmapSetViewHolder) : BaseFragment() {
+class BeatmapSetDetails(
+    val beatmapSet: BeatmapSetModel,
+    val holder: BeatmapSetViewHolder,
+    private val initialBeatmapId: Long? = null
+) : BaseFragment() {
 
 
     override val layoutID = R.layout.beatmap_downloader_details
 
 
-    lateinit var previewButton: Button
+    private lateinit var previewButton: Button
 
 
     private lateinit var cover: ImageView
@@ -421,33 +497,21 @@ class BeatmapSetDetails(val beatmapSet: BeatmapSetModel, val holder: BeatmapSetV
 
 
         val beatmaps = beatmapSet.beatmaps
-        for (i in beatmaps.indices) {
 
+        for (i in beatmaps.indices) {
             val beatmap = beatmaps[i]
             val button = TextView(ContextThemeWrapper(context, R.style.beatmap_difficulty_icon))
             difficulty.addView(button)
 
             button.setTextColor(OsuColors.getStarRatingColor(beatmap.starRating).toInt())
             button.setOnClickListener { selectDifficulty(button, beatmap) }
-
-        }
-        selectDifficulty(difficulty[0] as TextView, beatmaps[0])
-
-
-        // If it's already playing when shown.
-        if (holder.previewStream != null) {
-            previewButton.setCompoundDrawablesWithIntrinsicBounds(R.drawable.pause_24px, 0, 0, 0)
         }
 
-        previewButton.setOnClickListener {
+        val initialIndex = beatmaps.indexOfFirst { it.id == initialBeatmapId }.coerceAtLeast(0)
+        selectDifficulty(difficulty[initialIndex] as TextView, beatmaps[initialIndex])
 
-            if (holder.previewStream == null) {
-                BeatmapListing.current!!.stopPreviews(false)
-                holder.playPreview(beatmapSet)
-            } else {
-                holder.stopPreview(true)
-            }
-        }
+        updatePreviewButton()
+        previewButton.setOnClickListener { holder.previewPlayer.toggle(beatmapSet) }
 
         val suggestedDownloadFilename = "${beatmapSet.id} ${beatmapSet.artist} - ${beatmapSet.title}"
 
@@ -477,6 +541,18 @@ class BeatmapSetDetails(val beatmapSet: BeatmapSetModel, val holder: BeatmapSetV
         root!!.setOnClickListener { dismiss() }
     }
 
+
+    fun setCover(bitmap: Bitmap?) {
+        if (::cover.isInitialized) {
+            cover.setImageBitmap(bitmap)
+        }
+    }
+
+    fun updatePreviewButton() {
+        if (::previewButton.isInitialized) {
+            previewButton.setPreviewIcon(holder.previewPlayer.beatmapSetId.value == beatmapSet.id)
+        }
+    }
 
     private fun selectDifficulty(button: TextView, beatmap: BeatmapModel) {
 
@@ -527,10 +603,22 @@ class BeatmapSetDetails(val beatmapSet: BeatmapSetModel, val holder: BeatmapSetV
 
 // List
 
-class BeatmapSetAdapter : RecyclerView.Adapter<BeatmapSetViewHolder>() {
+class BeatmapSetAdapter(private val previewPlayer: BeatmapPreviewPlayer) : RecyclerView.Adapter<BeatmapSetViewHolder>() {
 
 
     var data = mutableListOf<BeatmapSetModel>()
+
+    /**
+     * The beatmapset ID and the optional beatmap ID whose details should be opened once the set is bound.
+     */
+    var pendingAutoOpen: Pair<Long, Long?>? = null
+
+    /**
+     * Whether [pendingAutoOpen] has already opened details. Once it has, re-running the lookup (mirror switch, retry)
+     * must not reopen details the user has closed.
+     */
+    var hasAutoOpened = false
+        private set
 
 
     private val mediaScope = CoroutineScope(Dispatchers.IO)
@@ -547,7 +635,8 @@ class BeatmapSetAdapter : RecyclerView.Adapter<BeatmapSetViewHolder>() {
 
         return BeatmapSetViewHolder(
             inflater.inflate(R.layout.beatmap_downloader_set_item, parent, false),
-            mediaScope
+            mediaScope,
+            previewPlayer
         )
     }
 
@@ -558,17 +647,46 @@ class BeatmapSetAdapter : RecyclerView.Adapter<BeatmapSetViewHolder>() {
 
 
     override fun onBindViewHolder(holder: BeatmapSetViewHolder, position: Int) {
-        holder.bind(data[position])
+        val beatmapSet = data[position]
+        holder.bind(beatmapSet)
+
+        pendingAutoOpen?.let {
+            if (it.first == beatmapSet.id) {
+                pendingAutoOpen = null
+                hasAutoOpened = true
+                BeatmapSetDetails(beatmapSet, holder, it.second).show()
+            }
+        }
     }
+
+    override fun onBindViewHolder(holder: BeatmapSetViewHolder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isNotEmpty() && payloads.all { it === PreviewChanged }) {
+            holder.updatePreviewButtons()
+        } else {
+            super.onBindViewHolder(holder, position, payloads)
+        }
+    }
+
+    /**
+     * Updates the preview buttons of every bound card, including cards that are cached off-screen.
+     */
+    fun updatePreviewButtons() = notifyItemRangeChanged(0, itemCount, PreviewChanged)
+
+    /**
+     * A payload that only updates the preview buttons, without binding the whole card again.
+     */
+    private object PreviewChanged
 
 }
 
-class BeatmapSetViewHolder(itemView: View, private val mediaScope: CoroutineScope) : RecyclerView.ViewHolder(itemView) {
+class BeatmapSetViewHolder(
+    itemView: View,
+    private val mediaScope: CoroutineScope,
+    val previewPlayer: BeatmapPreviewPlayer
+) : RecyclerView.ViewHolder(itemView) {
 
 
     var detailsFragment: BeatmapSetDetails? = null
-
-    var previewStream: URLBassStream? = null
 
 
     val cover: ImageView = itemView.findViewById(R.id.cover)
@@ -590,7 +708,9 @@ class BeatmapSetViewHolder(itemView: View, private val mediaScope: CoroutineScop
 
     private var coverJob: Job? = null
 
-    private var previewJob: Job? = null
+    private var coverRequest: WebRequest? = null
+
+    private var beatmapSetId: Long? = null
 
 
     init {
@@ -601,6 +721,7 @@ class BeatmapSetViewHolder(itemView: View, private val mediaScope: CoroutineScop
 
     fun bind(beatmapSet: BeatmapSetModel) {
 
+        beatmapSetId = beatmapSet.id
         status.text = itemView.context.getText(beatmapSet.status.stringId)
         creator.text = "Mapped by ${beatmapSet.creator}"
 
@@ -634,44 +755,42 @@ class BeatmapSetViewHolder(itemView: View, private val mediaScope: CoroutineScop
         }, TextView.BufferType.SPANNABLE)
 
         coverJob?.cancel()
+        // Cancel the request as well. Canceling the job alone won't stop it.
+        coverRequest?.cancel()
+        coverRequest = null
 
         if (beatmapSet.thumbnail != null && !BuildSettings.NO_TEXTURES_MODE) {
+            val request = WebRequest(beatmapSet.thumbnail)
+            coverRequest = request
+
             coverJob = mediaScope.launch {
-
-                try {
-                    URL(beatmapSet.thumbnail).openStream().use {
-                        ensureActive()
-
-                        val bitmap = BitmapFactory.decodeStream(it)
-
-                        mainThread { cover.setImageBitmap(bitmap) }
+                val bitmap = try {
+                    request.use {
+                        it.execute()
+                        BitmapFactory.decodeStream(it.responseBody.byteStream())
                     }
-
                 } catch (e: Exception) {
-                    mainThread { cover.setImageDrawable(null) }
-
-                    if (e is CancellationException) {
-                        throw e
-                    }
+                    // A canceled request also fails.
+                    // It's not an error we should log.
+                    ensureActive()
 
                     Log.e("BeatmapDownloader", "Failed to load cover.", e)
+                    null
                 }
 
-                coverJob = null
+                // This job is canceled on the main thread when the card is bound again,
+                // so the cover can only be applied to the beatmapset it was loaded for.
+                withContext(Dispatchers.Main) {
+                    cover.setImageBitmap(bitmap)
+                    detailsFragment?.setCover(bitmap)
+                }
             }
         } else {
             cover.setImageDrawable(null)
         }
 
-        previewButton.setOnClickListener {
-
-            if (previewStream == null) {
-                BeatmapListing.current!!.stopPreviews(false)
-                playPreview(beatmapSet)
-            } else {
-                stopPreview(true)
-            }
-        }
+        updatePreviewButtons()
+        previewButton.setOnClickListener { previewPlayer.toggle(beatmapSet) }
 
         val suggestedDownloadFilename = "${beatmapSet.id} ${beatmapSet.artist} - ${beatmapSet.title}"
 
@@ -702,88 +821,20 @@ class BeatmapSetViewHolder(itemView: View, private val mediaScope: CoroutineScop
         }
     }
 
-
-    fun playPreview(beatmapSet: BeatmapSetModel) {
-
-        if (BeatmapListing.previewPlayCount >= 2) {
-            ToastLogger.showText("Please wait a few seconds before trying again.", false)
-            return
-        }
-
-        BeatmapListing.current!!.stopPreviews(true)
-
-        previewJob = mediaScope.launch {
-
-            try {
-                previewStream = URLBassStream(BeatmapListing.mirror.preview.request(beatmapSet.beatmaps[0].id).toString()) {
-                    stopPreview(true)
-
-                    if (BeatmapListing.isPlayingMusic) {
-                        GlobalManager.getInstance().mainScene.musicControl(MusicOption.PLAY)
-                    }
-                }
-
-                ensureActive()
-
-                GlobalManager.getInstance().mainScene.musicControl(MusicOption.PAUSE)
-
-                previewStream!!.setVolume(Config.getBgmVolume())
-                previewStream!!.play()
-
-                BeatmapListing.previewPlayCount++
-                BeatmapListing.lastTimePreviewPlayed = System.currentTimeMillis()
-
-                mainThread {
-                    previewButton.setCompoundDrawablesWithIntrinsicBounds(R.drawable.pause_24px, 0, 0, 0)
-
-                    if (detailsFragment?.isLoaded == true) {
-                        detailsFragment?.previewButton?.setCompoundDrawablesWithIntrinsicBounds(
-                            R.drawable.pause_24px,
-                            0,
-                            0,
-                            0
-                        )
-                    }
-                }
-
-            } catch (e: Exception) {
-                if (e is CancellationException) {
-                    throw e
-                }
-
-                Log.e("BeatmapListing", "Failed to load preview", e)
-            }
-
-            previewJob = null
-        }
+    /**
+     * Shows whether the bound beatmapset is being previewed on this card and its details.
+     */
+    fun updatePreviewButtons() {
+        previewButton.setPreviewIcon(beatmapSetId != null && previewPlayer.beatmapSetId.value == beatmapSetId)
+        detailsFragment?.updatePreviewButton()
     }
 
+}
 
-    fun stopPreview(shouldResumeMusic: Boolean) {
 
-        try {
-            previewJob?.cancel()
-            previewJob = null
-            previewStream?.free()
-            previewStream = null
-
-        } catch (e: Exception) {
-            Log.e("BeatmapListing", "Failed to stop preview", e)
-        }
-
-        mainThread {
-            previewButton.setCompoundDrawablesWithIntrinsicBounds(R.drawable.play_arrow_24px, 0, 0, 0)
-
-            if (detailsFragment?.isLoaded == true) {
-                detailsFragment?.previewButton?.setCompoundDrawablesWithIntrinsicBounds(R.drawable.play_arrow_24px, 0, 0, 0)
-            }
-        }
-
-        if (shouldResumeMusic && BeatmapListing.isPlayingMusic) {
-            GlobalManager.getInstance().mainScene.musicControl(MusicOption.PLAY)
-        }
-    }
-
+private fun Button.setPreviewIcon(isPreviewing: Boolean) {
+    val icon = if (isPreviewing) R.drawable.pause_24px else R.drawable.play_arrow_24px
+    setCompoundDrawablesWithIntrinsicBounds(icon, 0, 0, 0)
 }
 
 

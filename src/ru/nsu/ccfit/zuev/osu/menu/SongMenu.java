@@ -921,13 +921,15 @@ public class SongMenu implements IUpdateHandler, MenuItemListener,
 
     @SuppressLint("SimpleDateFormat")
     public synchronized void changeDimensionInfo(BeatmapInfo beatmapInfo) {
-        if (beatmapInfo == null) {
+        // The texts do not exist until the menu has been loaded with a non-empty beatmap library.
+        // This can be called before that, as the mod menu is also accessible from multiplayer.
+        if (beatmapInfo == null || beatmapDifficultyText == null) {
             return;
         }
 
         var mods = ModMenu.INSTANCE.getEnabledMods();
         boolean isPreciseMod = mods.contains(ModPrecise.class);
-        float totalSpeedMultiplier = ModUtils.calculateRateWithMods(mods.values(), Double.POSITIVE_INFINITY);
+        float totalSpeedMultiplier = ModUtils.calculateRate(mods.values(), Double.POSITIVE_INFINITY);
 
         var difficulty = beatmapInfo.getBeatmapDifficulty().clone();
         ModUtils.applyModsToBeatmapDifficulty(difficulty, GameMode.Droid, mods.values(), true);
@@ -1485,7 +1487,7 @@ public class SongMenu implements IUpdateHandler, MenuItemListener,
         }
 
         var enabledMods = ModMenu.INSTANCE.getEnabledMods();
-        float speed = ModUtils.calculateRateWithMods(enabledMods.values(), Double.POSITIVE_INFINITY);
+        float speed = ModUtils.calculateRate(enabledMods.values(), Double.POSITIVE_INFINITY);
         boolean adjustPitch = Config.isShiftPitchInRateChange() || enabledMods.contains(ModNightCore.class);
 
         songService.setSpeed(speed);
@@ -1596,6 +1598,10 @@ public class SongMenu implements IUpdateHandler, MenuItemListener,
     }
 
     public void setStarsDisplay(float star) {
+        if (beatmapDifficultyText == null) {
+            return;
+        }
+
         String str = beatmapDifficultyText.getText();
         String[] strs = str.split("Stars: ");
         if (strs.length == 2) {
@@ -1664,6 +1670,7 @@ public class SongMenu implements IUpdateHandler, MenuItemListener,
             scoringSwitcher.setTextureRegion(ResourceManager.getInstance().getTextureIfLoaded(
                 "selection-" + switch (cachedStatus) {
                     case ranked, approved, loved -> cachedStatus.name().toLowerCase();
+                    case qualified -> "approved";
                     default -> "question";
                 }
             ));

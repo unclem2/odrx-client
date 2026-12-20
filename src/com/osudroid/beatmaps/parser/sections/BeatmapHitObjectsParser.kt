@@ -45,7 +45,11 @@ object BeatmapHitObjectsParser : BeatmapSectionParser() {
 
             val isNewCombo = tempType and HitObjectType.NewCombo.value != 0
 
-            val position = parseCoordinates(beatmap.formatVersion, it[0], it[1])
+            val position = parseCoordinates(beatmap.formatVersion, it[0], it[1]).also { pos ->
+                pos.x = pos.x.coerceIn(0f, 512f)
+                // For some reason the Y position caps at 512 and not 384, what the heck stable?
+                pos.y = pos.y.coerceIn(0f, 512f)
+            }
 
             val soundType = parseInt(it[4])
             val bankInfo = SampleBankInfo()
@@ -122,7 +126,7 @@ object BeatmapHitObjectsParser : BeatmapSectionParser() {
             // A special case for Catmull sliders where the first control point is in the position of the slider.
             // This results in a duplicate (0, 0) point in the path.
             if (sliderType == SliderPathType.Catmull && it.size >= 2 && it[0] == it[1]) {
-                it.removeFirst()
+                it.removeAt(0)
             }
 
             // Edge-case rules (to match osu!stable).
@@ -301,9 +305,12 @@ object BeatmapHitObjectsParser : BeatmapSectionParser() {
         }
     }
 
-    private fun parseCoordinates(formatVersion: Int, x: String, y: String) =
-        if (formatVersion >= FIRST_LAZER_VERSION) Vector2(parseFloat(x), parseFloat(y))
-        else Vector2(parseFloat(x).toInt(), parseFloat(y).toInt())
+    private fun parseCoordinates(formatVersion: Int, x: String, y: String): Vector2 {
+        val x = parseFloat(x)
+        val y = parseFloat(y)
+
+        return if (formatVersion >= FIRST_LAZER_VERSION) Vector2(x, y) else Vector2(x.toInt(), y.toInt())
+    }
 }
 
 /**

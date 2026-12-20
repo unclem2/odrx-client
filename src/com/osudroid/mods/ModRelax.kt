@@ -1,5 +1,7 @@
 package com.osudroid.mods
 
+import com.osudroid.utils.isInstanceOfAny
+
 /**
  * Represents the Relax mod.
  */
@@ -10,7 +12,16 @@ class ModRelax : Mod() {
     override val type = ModType.Automation
     override val isRanked = true
 
-    override val incompatibleMods = super.incompatibleMods + arrayOf(
-        ModAutoplay::class, ModAutopilot::class
-    )
+    override fun isCompatibleWith(other: Mod) =
+        !other.isInstanceOfAny(
+            ModAutoplay::class,
+            ModAutopilot::class
+        ) && super.isCompatibleWith(other)
+
+    companion object {
+        /**
+         * How early before a hit object's start time (in milliseconds) a cursor flowing over it can trigger a hit.
+         */
+        const val RELAX_LENIENCY = 12.0
+    }
 }

@@ -4,8 +4,9 @@ import static com.osudroid.data.Scores.ScoreInfo;
 
 import com.osudroid.data.BeatmapInfo;
 import com.osudroid.data.ScoreInfo;
-import com.osudroid.mods.IModRequiresBeatmapDifficulty;
+import com.osudroid.mods.ModDifficultyAdjust;
 import com.osudroid.mods.LegacyModConverter;
+import com.osudroid.scoring.LegacyScoreMultiplierCalculator;
 import com.osudroid.utils.ModUtils;
 
 import org.apache.commons.io.FilenameUtils;
@@ -64,11 +65,17 @@ public class OsuDroidReplayPack {
             replayData.put("accuracy", scoreInfo.getAccuracy());
             replayData.put("time", scoreInfo.getTime());
 
+            var sliderHeadHits = scoreInfo.getSliderHeadHits();
+            var sliderRepeatHits = scoreInfo.getSliderRepeatHits();
             var sliderTickHits = scoreInfo.getSliderTickHits();
             var sliderEndHits = scoreInfo.getSliderEndHits();
 
             // Inspection will complain about unnecessary unboxing, but JSONObject.put internally casts
             // all Number types to doubles while we want to keep the original integer values.
+            //noinspection UnnecessaryUnboxing
+            replayData.put("sliderHeadHits", sliderHeadHits != null ? sliderHeadHits.intValue() : null);
+            //noinspection UnnecessaryUnboxing
+            replayData.put("sliderRepeatHits", sliderRepeatHits != null ? sliderRepeatHits.intValue() : null);
             //noinspection UnnecessaryUnboxing
             replayData.put("sliderTickHits", sliderTickHits != null ? sliderTickHits.intValue() : null);
             //noinspection UnnecessaryUnboxing
@@ -157,7 +164,7 @@ public class OsuDroidReplayPack {
             var mods = ModUtils.deserializeMods(replayData.getString("mods"));
 
             for (var mod : mods.values()) {
-                if (mod instanceof IModRequiresBeatmapDifficulty) {
+                if (mod instanceof ModDifficultyAdjust) {
                     needsScoreMigration = true;
                     break;
                 }
@@ -165,7 +172,7 @@ public class OsuDroidReplayPack {
 
             // If migration is needed, keep the original score for on-the-fly migrations once the beatmap is available.
             if (!needsScoreMigration) {
-                replayData.put("score", Math.round(replayData.getInt("score") / ModUtils.calculateMigrationScoreMultiplier(mods)));
+                replayData.put("score", Math.round(replayData.getInt("score") / new LegacyScoreMultiplierCalculator().calculateFor(mods.values())));
             }
         }
 

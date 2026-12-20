@@ -3,12 +3,12 @@ package com.osudroid.ui.v2.multi
 import com.osudroid.resources.R.string
 import com.osudroid.multiplayer.api.*
 import com.osudroid.multiplayer.api.data.*
+import com.osudroid.utils.async
 import com.reco1l.andengine.*
 import com.reco1l.andengine.component.*
 import com.reco1l.andengine.container.*
 import com.reco1l.andengine.ui.*
 import com.reco1l.andengine.ui.form.*
-import com.reco1l.toolkt.kotlin.*
 import ru.nsu.ccfit.zuev.osu.*
 import ru.nsu.ccfit.zuev.osu.helper.*
 import ru.nsu.ccfit.zuev.osu.menu.*
@@ -45,12 +45,6 @@ class RoomCreateDialog(lobbyScene: LobbyScene) : UIDialog<UIScrollableContainer>
                         )
                     }
 
-                    var signStr = "${OnlineManager.getInstance().userId}_${name}_${capacity}"
-                    if (password != null) {
-                        signStr += "_${password}"
-                    }
-                    signStr += "_${RoomAPI.API_VERSION}_${OnlineManager.getInstance().sessionId}"
-
                     try {
 
                         val roomId = LobbyAPI.createRoom(
@@ -58,7 +52,6 @@ class RoomCreateDialog(lobbyScene: LobbyScene) : UIDialog<UIScrollableContainer>
                             beatmap = beatmap,
                             hostUID = OnlineManager.getInstance().userId,
                             sessionId = OnlineManager.getInstance().sessionId,
-                            sign = SecurityUtils.signRequest(signStr),
                             password = password,
                             maxPlayers = capacity
                         )

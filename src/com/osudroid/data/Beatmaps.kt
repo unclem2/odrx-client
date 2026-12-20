@@ -2,7 +2,6 @@ package com.osudroid.data
 
 import android.util.*
 import androidx.room.*
-import com.reco1l.toolkt.kotlin.*
 import com.osudroid.difficulty.BeatmapDifficultyCalculator
 import ru.nsu.ccfit.zuev.osu.Config
 import ru.nsu.ccfit.zuev.osu.DifficultyAlgorithm
@@ -382,7 +381,7 @@ data class BeatmapInfo(
         // have the ability to calculate slider durations in this context.
         val lastTime = beatmap.hitObjects.objects.lastOrNull()?.endTime ?: timingPoints.lastOrNull()?.time ?: 0.0
 
-        timingPoints.fastForEachIndexed { i, t ->
+        timingPoints.forEachIndexed { i, t ->
             scope?.ensureActive()
 
             val bpm = t.bpm.toFloat()
@@ -396,7 +395,7 @@ data class BeatmapInfo(
                     bpmOverallDuration = 0.0
                 }
 
-                return@fastForEachIndexed
+                return@forEachIndexed
             }
 
             // osu!stable forced the first control point to start at 0.
@@ -500,6 +499,11 @@ fun BeatmapInfo(data: Beatmap, lastModified: Long, calculateDifficulty: Boolean,
     return beatmapInfo
 }
 
+/**
+ * The number of beatmap set directories deleted per statement in [IBeatmapInfoDAO.deleteAllBeatmapSets].
+ */
+private const val DELETE_BEATMAP_SET_CHUNK_SIZE = 500
+
 @Dao interface IBeatmapInfoDAO {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -517,8 +521,29 @@ fun BeatmapInfo(data: Beatmap, lastModified: Long, calculateDifficulty: Boolean,
     @Query("DELETE FROM BeatmapInfo WHERE setDirectory = :directory")
     fun deleteBeatmapSet(directory: String)
 
+    /**
+     * Deletes all beatmaps whose set directory is in [directories].
+     *
+     * The directories are deleted in chunks of [DELETE_BEATMAP_SET_CHUNK_SIZE] inside a transaction.
+     * Room expands the `IN` clause into one bind variable per directory and will cause SQLite to
+     * reject statements if there are too many of them.
+     *
+     * @param directories The set directories to delete.
+     */
+    @Transaction
+    fun deleteAllBeatmapSets(directories: List<String>) {
+        for (chunk in directories.chunked(DELETE_BEATMAP_SET_CHUNK_SIZE)) {
+            deleteBeatmapSetChunk(chunk)
+        }
+    }
+
+    /**
+     * Deletes all beatmaps whose set directory is in [directories].
+     *
+     * Only use this on bounded [List]s. Otherwise, use [deleteAllBeatmapSets] instead.
+     */
     @Query("DELETE FROM BeatmapInfo WHERE setDirectory IN (:directories)")
-    fun deleteAllBeatmapSets(directories: List<String>)
+    fun deleteBeatmapSetChunk(directories: List<String>)
 
     @Transaction
     @Query("SELECT DISTINCT setDirectory, setId FROM BeatmapInfo")

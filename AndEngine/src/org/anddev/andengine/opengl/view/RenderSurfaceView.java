@@ -42,6 +42,9 @@ public class RenderSurfaceView extends GLSurfaceView {
 
 	public void setRenderer(final Engine pEngine) {
 		this.setOnTouchListener(pEngine);
+		// BEGIN osu!droid modified: presented frame tracking
+		pEngine.setPresentedFrameTracker(this.getPresentedFrameTracker());
+		// END osu!droid modified
 		this.mRenderer = new Renderer(pEngine);
 		this.setRenderer(this.mRenderer);
 	}
@@ -165,6 +168,13 @@ public class RenderSurfaceView extends GLSurfaceView {
 				Debug.e("GLThread interrupted!", e);
 			}
 		}
+
+		// BEGIN osu!droid modified: notify the engine of buffer swaps
+		@Override
+		public void onFrameSwapped(final GL10 pGL) {
+			this.mEngine.onFrameSwapped(pGL);
+		}
+		// END osu!droid modified
 
 		// ===========================================================
 		// Methods

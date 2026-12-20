@@ -2,13 +2,10 @@ package ru.nsu.ccfit.zuev.osu.scoring;
 
 import androidx.annotation.Nullable;
 
-import ru.nsu.ccfit.zuev.osu.SecurityUtils;
-
 import java.io.Serial;
 import java.io.Serializable;
 import java.util.Random;
 
-import com.osudroid.mods.IModRequiresBeatmapDifficulty;
 import com.osudroid.multiplayer.api.data.RoomTeam;
 import com.osudroid.multiplayer.api.data.WinCondition;
 import com.osudroid.data.ScoreInfo;
@@ -17,6 +14,7 @@ import com.osudroid.beatmaps.sections.BeatmapDifficulty;
 import com.osudroid.mods.IMigratableMod;
 import com.osudroid.mods.ModFlashlight;
 import com.osudroid.mods.ModHidden;
+import com.osudroid.scoring.ScoreMultiplierCalculator;
 import com.osudroid.utils.ModHashMap;
 import com.osudroid.utils.ModUtils;
 
@@ -45,13 +43,13 @@ public class StatisticV2 implements Serializable {
     private long time = 0;
     private int currentCombo = 0;
     private int scoreHash = 0;
-    private int totalScore;
+    private long totalScore;
     private float hp = 1;
     private float diffModifier = 1;
     private ModHashMap mod = new ModHashMap();
     private String playerName = Config.getOnlineUsername();
     private String replayFilename = "";
-    private int forcedScore = -1;
+    private long forcedScore = -1;
     private String mark = null;
     private int beatmapNoteCount = 0;
     private int beatmapMaxCombo = 0;
@@ -63,6 +61,11 @@ public class StatisticV2 implements Serializable {
     private double unstableRate;
 
     private int life = 1;
+
+    /**
+     * The player's UID, used in multiplayer to match the entry to the local player.
+     */
+    public long uid = -1;
 
     /**
      * Indicates that the player is alive (HP hasn't reached 0, or it recovered), this is exclusively used for
@@ -78,7 +81,7 @@ public class StatisticV2 implements Serializable {
     /**
      * The score multiplier from mods.
      */
-    private float modScoreMultiplier = 1;
+    private double modScoreMultiplier = 1;
 
     /**
      * The MD5 hash of the beatmap.
@@ -102,7 +105,7 @@ public class StatisticV2 implements Serializable {
         if (params.length < 6) return;
 
         mod = ModUtils.deserializeMods(params[0]);
-        setForcedScore(Integer.parseInt(params[1]));
+        setForcedScore(Long.parseLong(params[1]));
         scoreMaxCombo = Integer.parseInt(params[2]);
         mark = params[3];
         hit300k = Integer.parseInt(params[4]);
@@ -147,11 +150,11 @@ public class StatisticV2 implements Serializable {
         }
     }
 
-    public int getTotalScore() {
+    public long getTotalScore() {
         return totalScore;
     }
 
-    public int getTotalScoreWithMultiplier() {
+    public long getTotalScoreWithMultiplier() {
         if (forcedScore > 0)
             return forcedScore;
 
@@ -261,7 +264,7 @@ public class StatisticV2 implements Serializable {
             double comboPortion = scoreV2ComboPortion * currentMaxCombo / beatmapMaxCombo;
             double accuracyPortion = scoreV2AccPortion * Math.pow(getAccuracy(), 10) * getNotesHit() / beatmapNoteCount;
 
-            totalScore = (int) (scoreV2MaxScore * (comboPortion + accuracyPortion)) + bonusScore;
+            totalScore = (long) (scoreV2MaxScore * (comboPortion + accuracyPortion)) + bonusScore;
         } else if (amount + amount * currentCombo * diffModifier / 25 > 0) {
             // It is possible for score addition to be a negative number due to
             // difficulty modifier, hence the prior check.
@@ -269,17 +272,17 @@ public class StatisticV2 implements Serializable {
             // In that case, just skip score addition to ensure score is always positive.
 
             //如果分数溢出或分数满了
-            if (totalScore + (amount * currentCombo * diffModifier) / 25 + amount < 0 || totalScore == Integer.MAX_VALUE){
-                totalScore = Integer.MAX_VALUE;
+            if (totalScore + (amount * currentCombo * diffModifier) / 25 + amount < 0 || totalScore == Long.MAX_VALUE){
+                totalScore = Long.MAX_VALUE;
             }
             else{
                 totalScore += amount;
                 if (combo) {
-                    totalScore += (int) ((amount * currentCombo * diffModifier) / 25);
+                    totalScore += (long) ((amount * currentCombo * diffModifier) / 25);
                 }
             }
         }
-        scoreHash = SecurityUtils.getHigh16Bits(totalScore);
+        scoreHash = getHigh16Bits(totalScore);
     }
 
     public String getMark() {
@@ -321,7 +324,7 @@ public class StatisticV2 implements Serializable {
         this.mark = mark;
     }
 
-    public void setTotalScore(int totalScore) {
+    public void setTotalScore(long totalScore) {
         this.totalScore = totalScore;
     }
 
@@ -489,7 +492,7 @@ public class StatisticV2 implements Serializable {
         this.replayFilename = replayName;
     }
 
-    public void setForcedScore(int forcedScore) {
+    public void setForcedScore(long forcedScore) {
         this.forcedScore = forcedScore;
         totalScore = forcedScore;
     }
@@ -499,7 +502,7 @@ public class StatisticV2 implements Serializable {
     }
 
     public final boolean isScoreValid() {
-        return SecurityUtils.getHigh16Bits(totalScore) == scoreHash;
+        return getHigh16Bits(totalScore) == scoreHash;
     }
 
     public String compile() {
@@ -621,7 +624,7 @@ public class StatisticV2 implements Serializable {
     public ScoreBoardItem toBoardItem() {
 
         //noinspection DataFlowIssue
-        var combo = !Multiplayer.isConnected() || Multiplayer.room.getWinCondition() != WinCondition.MaximumCombo ? currentCombo : scoreMaxCombo;
+        var combo = !Multiplayer.isConnected() || Multiplayer.room.getWinCondition() != WinCondition.MaxCombo ? currentCombo : scoreMaxCombo;
 
         return new ScoreBoardItem(playerName, getTotalScoreWithMultiplier(), combo, getAccuracy(), isAlive);
     }
@@ -653,15 +656,7 @@ public class StatisticV2 implements Serializable {
     }
 
     public void calculateModScoreMultiplier(@Nullable final BeatmapDifficulty difficulty) {
-        if (difficulty != null) {
-            for (var m : mod.values()) {
-                if (m instanceof IModRequiresBeatmapDifficulty requiresBeatmapDifficulty) {
-                    requiresBeatmapDifficulty.applyFromBeatmapDifficulty(difficulty);
-                }
-            }
-        }
-
-        modScoreMultiplier = ModUtils.calculateScoreMultiplier(mod);
+        modScoreMultiplier = new ScoreMultiplierCalculator(difficulty).calculateFor(mod.values());
     }
 
     public void migrateLegacyMods(final BeatmapDifficulty originalDifficulty) {
@@ -705,7 +700,7 @@ public class StatisticV2 implements Serializable {
         scoreMaxCombo = 0;
         currentCombo = 0;
         totalScore = 0;
-        scoreHash = SecurityUtils.getHigh16Bits(0);
+        scoreHash = getHigh16Bits(0);
         hp = 1;
         life = 1;
         isAlive = true;
@@ -717,5 +712,12 @@ public class StatisticV2 implements Serializable {
         negativeHitOffsetSum = 0;
         unstableRate = 0;
         pp = 0;
+    }
+
+    /**
+     * @return 得到整数x高20位对3389取模后的结果
+     */
+    private static int getHigh16Bits(long x) {
+        return (int) (x >> 12) % 3389;
     }
 }

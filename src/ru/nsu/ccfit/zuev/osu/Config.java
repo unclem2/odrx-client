@@ -20,6 +20,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import com.osudroid.BuildSettings;
+import com.osudroid.FrameLimiterMode;
 import com.osudroid.multiplayer.Multiplayer;
 import com.reco1l.framework.Color4;
 import com.reco1l.framework.HexComposition;
@@ -56,6 +58,7 @@ public class Config {
         animateComboText,
         snakingInSliders,
         snakingOutSliders,
+        animateReverseArrows,
         playMusicPreview,
         showCursor,
         enableExtension,
@@ -97,7 +100,10 @@ public class Config {
         playfieldSize,
         playfieldHorizontalPosition,
         playfieldVerticalPosition,
-        cursorSize;
+        cursorSize,
+        shakeIntensity;
+
+    private static FrameLimiterMode frameLimiter = FrameLimiterMode.VSync;
 
     private static Map<String, String> skins;
 
@@ -119,6 +125,7 @@ public class Config {
         Map.entry("bgbrightness", new int[] { 0, 100 }),
         Map.entry("offset", new int[] { -750, 750 }),
         Map.entry("cursorSize", new int[] { 25, 300 }),
+        Map.entry("shakeIntensity", new int[] { 0, 100 }),
         Map.entry("playfieldSize", new int[] { 50, 100 }),
         Map.entry("playfieldHorizontalPosition", new int[] { 0, 100 }),
         Map.entry("playfieldVerticalPosition", new int[] { 0, 100 }),
@@ -153,6 +160,7 @@ public class Config {
         noChangeDimInBreaks = prefs.getBoolean("noChangeDimInBreaks", false);
         dimHitObjects = prefs.getBoolean("dimHitObjects", true);
         forceMaxRefreshRate = prefs.getBoolean("forceMaxRefreshRate", false);
+        frameLimiter = FrameLimiterMode.parse(prefs.getString("frameLimiter", null));
 
         measureDisplaySize();
         setPlayfieldSize(prefs.getInt("playfieldSize", 100) / 100f);
@@ -163,6 +171,7 @@ public class Config {
         animateComboText = prefs.getBoolean("animateComboText", true);
         snakingInSliders = prefs.getBoolean("snakingInSliders", true);
         snakingOutSliders = prefs.getBoolean("snakingOutSliders", true);
+        animateReverseArrows = prefs.getBoolean("animateReverseArrows", true);
 
         try {
             offset = prefs.getInt("offset", 0);
@@ -170,6 +179,7 @@ public class Config {
             soundVolume = prefs.getInt("soundvolume", 100) / 100f;
             bgmVolume = prefs.getInt("bgmvolume", 100) / 100f;
             cursorSize = prefs.getInt("cursorSize", 50) / 100f;
+            shakeIntensity = prefs.getInt("shakeIntensity", 100) / 100f;
         }catch(RuntimeException e) { // use valid integer since this makes the game crash on android m
             prefs.edit()
                 .putInt("offset", 0)
@@ -177,6 +187,7 @@ public class Config {
                 .putInt("soundvolume", 100)
                 .putInt("bgmvolume", 100)
                 .putInt("cursorSize", 50)
+                .putInt("shakeIntensity", 100)
                 .commit();
             Config.loadConfig(context);
             return;
@@ -277,7 +288,7 @@ public class Config {
                 .getDefaultSharedPreferences(context);
 
         onlineUsername = prefs.getString("onlineUsername", "");
-        onlinePassword = prefs.getString("onlinePassword", null);
+        onlinePassword = prefs.getString("onlinePassword", "");
         stayOnline = prefs.getBoolean("stayOnline", false);
         loadAvatar = prefs.getBoolean("loadAvatar",false);
     }
@@ -486,6 +497,10 @@ public class Config {
         return snakingOutSliders;
     }
 
+    public static boolean isAnimateReverseArrows() {
+        return animateReverseArrows;
+    }
+
     public static boolean isPlayMusicPreview() {
         return playMusicPreview;
     }
@@ -519,7 +534,7 @@ public class Config {
     }
 
     public static boolean isStayOnline() {
-        return stayOnline && BuildType.hasOnlineAccess();
+        return stayOnline && (BuildType.hasOnlineAccess() || BuildSettings.getDEBUG_SKIP_ATTESTATION());
     }
 
     public static void setStayOnline(boolean stayOnline) {
@@ -662,6 +677,10 @@ public class Config {
         return cursorSize;
     }
 
+    public static float getShakeIntensity() {
+        return shakeIntensity;
+    }
+
     public static void setCursorSize(final float cursorSize) {
         Config.cursorSize = cursorSize;
     }
@@ -733,6 +752,11 @@ public class Config {
     public static void loadSkins() {
         File[] folders = FileUtils.listFiles(new File(skinTopPath), file -> file.isDirectory() && !file.getName().startsWith("."));
         skins = new HashMap<>();
+
+        if (folders == null) {
+            folders = new File[0];
+        }
+
         for(File folder : folders) {
             skins.put(folder.getName(), folder.getPath());
             Debug.i("skins: " + folder.getName() + " - " + folder.getPath());
@@ -796,6 +820,14 @@ public class Config {
         return forceMaxRefreshRate;
     }
 
+    public static FrameLimiterMode getFrameLimiter() {
+        return frameLimiter;
+    }
+
+    public static void setFrameLimiter(FrameLimiterMode frameLimiter) {
+        Config.frameLimiter = frameLimiter;
+    }
+
     public static boolean isShiftPitchInRateChange() {
         return shiftPitchInRateChange;
     }
@@ -821,7 +853,12 @@ public class Config {
     // If the option is expected to be accessed frequently consider storing it locally as a field where it's needed.
 
     public static boolean getBoolean(String key, boolean defaultValue) {
-        return sharedPreferences.getBoolean(key, defaultValue);
+        try {
+            return sharedPreferences.getBoolean(key, defaultValue);
+        } catch (ClassCastException e) {
+            Debug.e("Config: preference \"" + key + "\" has an unexpected type, using default", e);
+            return defaultValue;
+        }
     }
 
     public static void setBoolean(String key, boolean value) {
@@ -829,7 +866,12 @@ public class Config {
     }
 
     public static int getInt(String key, int defaultValue) {
-        return sharedPreferences.getInt(key, defaultValue);
+        try {
+            return sharedPreferences.getInt(key, defaultValue);
+        } catch (ClassCastException e) {
+            Debug.e("Config: preference \"" + key + "\" has an unexpected type, using default", e);
+            return defaultValue;
+        }
     }
 
     public static void setInt(String key, int value) {
@@ -837,7 +879,12 @@ public class Config {
     }
 
     public static long getLong(String key, long defaultValue) {
-        return sharedPreferences.getLong(key, defaultValue);
+        try {
+            return sharedPreferences.getLong(key, defaultValue);
+        } catch (ClassCastException e) {
+            Debug.e("Config: preference \"" + key + "\" has an unexpected type, using default", e);
+            return defaultValue;
+        }
     }
 
     public static void setLong(String key, long value) {
@@ -845,7 +892,12 @@ public class Config {
     }
 
     public static String getString(String key, String defaultValue) {
-        return sharedPreferences.getString(key, defaultValue);
+        try {
+            return sharedPreferences.getString(key, defaultValue);
+        } catch (ClassCastException e) {
+            Debug.e("Config: preference \"" + key + "\" has an unexpected type, using default", e);
+            return defaultValue;
+        }
     }
 
     public static void setString(String key, String value) {
@@ -853,7 +905,12 @@ public class Config {
     }
 
     public static float getFloat(String key, float defaultValue) {
-        return sharedPreferences.getFloat(key, defaultValue);
+        try {
+            return sharedPreferences.getFloat(key, defaultValue);
+        } catch (ClassCastException e) {
+            Debug.e("Config: preference \"" + key + "\" has an unexpected type, using default", e);
+            return defaultValue;
+        }
     }
 
     public static void setFloat(String key, float value) {

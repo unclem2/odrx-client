@@ -10,7 +10,6 @@ import com.reco1l.andengine.shape.*
 import com.reco1l.andengine.ui.*
 import com.reco1l.framework.*
 import com.reco1l.framework.math.*
-import com.reco1l.toolkt.kotlin.*
 import com.rian.andengine.modifier.*
 import com.rian.andengine.timing.IClockProvider
 import com.rian.andengine.timing.IClockReceiver
@@ -651,9 +650,9 @@ abstract class UIComponent : Entity(0f, 0f),
             // because some of them like size-related flags might change the parent's layout.
             onHandleInvalidations()
 
-            mChildren?.fastForEach { child ->
+            mChildren?.forEach { child ->
                 if (child is UIComponent) {
-                    onHandleInvalidations()
+                    child.onHandleInvalidations()
                 }
             }
             return
@@ -887,7 +886,7 @@ abstract class UIComponent : Entity(0f, 0f),
         localToParentTransformation
         parentToLocalTransformation
 
-        mChildren?.fastForEach {
+        mChildren?.forEach {
             if (it is UIComponent) {
                 it.onInvalidateTransformations()
             }
@@ -1063,7 +1062,7 @@ abstract class UIComponent : Entity(0f, 0f),
         for (i in universalModifierTrackers.indices) {
             val tracker = universalModifierTrackers[i]
 
-            if (tracker.targetMember == type.targetMember) {
+            if (tracker.targetGrouping == type.targetGrouping) {
                 return tracker
             }
         }
@@ -1072,7 +1071,7 @@ abstract class UIComponent : Entity(0f, 0f),
             return null
         }
 
-        val tracker = UniversalModifierTargetTracker(type.targetMember, this)
+        val tracker = UniversalModifierTargetTracker(type.targetGrouping, this)
         universalModifierTrackers += tracker
 
         return tracker
@@ -1088,13 +1087,17 @@ abstract class UIComponent : Entity(0f, 0f),
     }
 
     private fun updateModifiers(time: Float) {
-        universalModifierTrackers.fastForEach { it.update(time) }
+        for (i in universalModifierTrackers.indices) {
+            universalModifierTrackers[i].update(time)
+        }
     }
 
     override fun clearEntityModifiers() {
         super.clearEntityModifiers()
 
-        universalModifierTrackers.fastForEach { it.clear() }
+        for (i in universalModifierTrackers.indices) {
+            universalModifierTrackers[i].clear()
+        }
     }
 
     /**
@@ -1108,10 +1111,12 @@ abstract class UIComponent : Entity(0f, 0f),
      */
     @JvmOverloads
     fun clearModifiers(type: ModifierType, propagateChildren: Boolean = false) {
-        universalModifierTrackers.fastForEach { it.clear(type) }
+        // Clearing invokes onAborted callbacks, which may add trackers (by adding a modifier of a new grouping) or
+        // detach children, so the tolerant variants are used here and in the other clear functions.
+        universalModifierTrackers.forEachTolerant { it.clear(type) }
 
         if (propagateChildren) {
-            mChildren?.fastForEach { (it as? UIComponent)?.clearModifiers(type, true) }
+            mChildren?.forEachTolerant { (it as? UIComponent)?.clearModifiers(type, true) }
         }
     }
 
@@ -1123,10 +1128,10 @@ abstract class UIComponent : Entity(0f, 0f),
      */
     @JvmOverloads
     fun clearModifiers(propagateChildren: Boolean = false, vararg types: ModifierType) {
-        universalModifierTrackers.fastForEach { it.clear(*types) }
+        universalModifierTrackers.forEachTolerant { it.clear(*types) }
 
         if (propagateChildren) {
-            mChildren?.fastForEach { (it as? UIComponent)?.clearModifiers(true, *types) }
+            mChildren?.forEachTolerant { (it as? UIComponent)?.clearModifiers(true, *types) }
         }
     }
 
@@ -1138,10 +1143,10 @@ abstract class UIComponent : Entity(0f, 0f),
      */
     @JvmOverloads
     fun clearModifiersAfter(time: Float, propagateChildren: Boolean = false) {
-        universalModifierTrackers.fastForEach { it.clearAfter(time) }
+        universalModifierTrackers.forEachTolerant { it.clearAfter(time) }
 
         if (propagateChildren) {
-            mChildren?.fastForEach { (it as? UIComponent)?.clearModifiersAfter(time, true) }
+            mChildren?.forEachTolerant { (it as? UIComponent)?.clearModifiersAfter(time, true) }
         }
     }
 
@@ -1154,10 +1159,10 @@ abstract class UIComponent : Entity(0f, 0f),
      */
     @JvmOverloads
     fun clearModifiersAfter(time: Float, type: ModifierType, propagateChildren: Boolean = false) {
-        universalModifierTrackers.fastForEach { it.clearAfter(time, type) }
+        universalModifierTrackers.forEachTolerant { it.clearAfter(time, type) }
 
         if (propagateChildren) {
-            mChildren?.fastForEach { (it as? UIComponent)?.clearModifiersAfter(time, type, true) }
+            mChildren?.forEachTolerant { (it as? UIComponent)?.clearModifiersAfter(time, type, true) }
         }
     }
 
@@ -1170,10 +1175,10 @@ abstract class UIComponent : Entity(0f, 0f),
      */
     @JvmOverloads
     fun clearModifiersAfter(time: Float, propagateChildren: Boolean = false, vararg types: ModifierType) {
-        universalModifierTrackers.fastForEach { it.clearAfter(time, *types) }
+        universalModifierTrackers.forEachTolerant { it.clearAfter(time, *types) }
 
         if (propagateChildren) {
-            mChildren?.fastForEach { (it as? UIComponent)?.clearModifiersAfter(time, true, *types) }
+            mChildren?.forEachTolerant { (it as? UIComponent)?.clearModifiersAfter(time, true, *types) }
         }
     }
 
@@ -1187,13 +1192,18 @@ abstract class UIComponent : Entity(0f, 0f),
     @JvmOverloads
     fun finishModifiers(propagateChildren: Boolean = false, type: ModifierType? = null) {
         if (type != null) {
-            getTrackerFor(type)?.finish()
+            getTrackerFor(type)?.finish(type)
         } else {
-            universalModifierTrackers.fastForEach { it.finish() }
+            // a modifier's `onFinished` callback may append a new modifier of another type (e.g. chaining),
+            // which would mutate this same list, preventing the use of the regular `forEach`.
+            universalModifierTrackers.forEachTolerant { it.finish() }
         }
 
         if (propagateChildren) {
-            mChildren?.fastForEach { (it as? UIComponent)?.finishModifiers(true, type) }
+            // a modifier's `onFinished` callback may detach its own entity (e.g. `fadeOut().after { detachSelf() }`),
+            // which would mutate `mChildren` mid-iteration and cause a `ConcurrentModificationException` if we used a
+            // regular `forEach`.
+            mChildren?.forEachTolerant { (it as? UIComponent)?.finishModifiers(true, type) }
         }
     }
 
@@ -1225,7 +1235,7 @@ abstract class UIComponent : Entity(0f, 0f),
         modifierDelay += duration
 
         if (propagateChildren) {
-            mChildren?.fastForEach { (it as? UIComponent)?.addDelay(duration, true) }
+            mChildren?.forEach { (it as? UIComponent)?.addDelay(duration, true) }
         }
     }
 
@@ -1270,7 +1280,7 @@ abstract class UIComponent : Entity(0f, 0f),
         try {
             beginModifierSequence(block)
         } finally {
-            restoreAbsoluteSequenceTime(prevModifierStartTime, propagateChildren)
+            restoreAbsoluteSequenceTime(prevModifierStartTime, newModifierStartTime, propagateChildren)
         }
     }
 
@@ -1301,7 +1311,7 @@ abstract class UIComponent : Entity(0f, 0f),
         modifierDelay += newModifierStartTime - modifierStartTime
 
         if (propagateChildren) {
-            mChildren?.fastForEach { child ->
+            mChildren?.forEach { child ->
                 (child as? UIComponent)?.adjustAbsoluteSequenceTime(newModifierStartTime)
             }
         }
@@ -1311,22 +1321,36 @@ abstract class UIComponent : Entity(0f, 0f),
      * Restores [modifierStartTime] to its previous absolute time value. **This is used internally for
      * [beginAbsoluteSequence] but is made public for inlining, and should not be used externally**.
      *
-     * @param prevModifierStartTime The previous [modifierStartTime].
+     * @param prevModifierStartTime The previous [modifierStartTime], before [adjustAbsoluteSequenceTime] was called.
+     * @param newModifierStartTime The [modifierStartTime] that was set by [adjustAbsoluteSequenceTime].
      * @param propagateChildren Whether to propagate [prevModifierStartTime]. Defaults to `true`.
+     * @throws IllegalStateException If [modifierStartTime] was not [newModifierStartTime] at the end of the absolute
+     * sequence (i.e., a delay applied inside the sequence was not undone). [modifierStartTime] is still restored.
      */
-    fun restoreAbsoluteSequenceTime(prevModifierStartTime: Float, propagateChildren: Boolean = true) {
-        modifierDelay += prevModifierStartTime - modifierStartTime
+    fun restoreAbsoluteSequenceTime(
+        prevModifierStartTime: Float,
+        newModifierStartTime: Float,
+        propagateChildren: Boolean = true
+    ) {
+        // This must be checked before restoring, as restoring always yields prevModifierStartTime.
+        val endModifierStartTime = modifierStartTime
 
-        if (!Precision.almostEquals(prevModifierStartTime, modifierStartTime)) {
+        resetAbsoluteSequenceTime(prevModifierStartTime, propagateChildren)
+
+        if (!Precision.almostEquals(newModifierStartTime, endModifierStartTime)) {
             throw IllegalStateException(
                 "${this::class.simpleName}'s modifierStartTime at the end of absolute sequence is " +
-                        "not the same as at the beginning (begin=$prevModifierStartTime end=$modifierStartTime)"
+                        "not the same as at the beginning (begin=$newModifierStartTime end=$endModifierStartTime)"
             )
         }
+    }
+
+    private fun resetAbsoluteSequenceTime(prevModifierStartTime: Float, propagateChildren: Boolean) {
+        modifierDelay += prevModifierStartTime - modifierStartTime
 
         if (propagateChildren) {
-            mChildren?.fastForEach { child ->
-                (child as? UIComponent)?.restoreAbsoluteSequenceTime(prevModifierStartTime)
+            mChildren?.forEach { child ->
+                (child as? UIComponent)?.resetAbsoluteSequenceTime(prevModifierStartTime, true)
             }
         }
     }
@@ -1712,14 +1736,16 @@ abstract class UIComponent : Entity(0f, 0f),
      * Called when input bindings are invalidated and needs to be removed.
      */
     open fun onInvalidateInputBindings() {
-        inputBindings.fastForEachIndexed { index, binding ->
+        inputBindings.forEachIndexed { index, binding ->
             if (binding != null) {
                 propagateTouchEvent(MotionEvent.ACTION_CANCEL, index)
             }
         }
         inputBindings.fill(null)
 
-        mChildren?.fastForEach { child ->
+        // forEachTolerant on purpose: propagateTouchEvent(ACTION_CANCEL) above can run arbitrary
+        // touch-cancel handlers, which may detach an entity and mutate `mChildren` mid-iteration.
+        mChildren?.forEachTolerant { child ->
             if (child is UIComponent) {
                 child.onInvalidateInputBindings()
             }
@@ -1829,7 +1855,7 @@ abstract class UIComponent : Entity(0f, 0f),
         background?.updateClock(currentClock)
         foreground?.updateClock(currentClock)
 
-        mChildren?.fastForEach {
+        mChildren?.forEach {
             @Suppress("UNCHECKED_CAST")
             (it as? IClockReceiver<IFrameBasedClock?>)?.updateClock(currentClock)
         }

@@ -3,8 +3,8 @@ package com.osudroid.ui
 import android.graphics.Color
 import com.reco1l.framework.Color4
 import com.reco1l.framework.Colors
+import com.reco1l.framework.math.roundBy
 import com.reco1l.framework.toColor4
-import com.reco1l.toolkt.roundBy
 import kotlin.math.ceil
 
 /**
@@ -70,6 +70,8 @@ object OsuColors {
 
         return starRatingTextColorSpectrum.get(sr)
     }
+
+    val pink2 = Color4(0xFFEB4791)
 
     val green = Color4(0xFF88B300)
     val red = Color4(0xFFED1121)

@@ -25,7 +25,7 @@ import com.osudroid.mods.ModRelax
 import com.osudroid.mods.ModReplayV6
 import com.osudroid.mods.ModScoreV2
 import com.osudroid.mods.ModTraceable
-import com.osudroid.utils.ModUtils
+import com.osudroid.utils.calculateRate
 import kotlin.math.cbrt
 import kotlin.math.ceil
 import kotlin.math.max
@@ -60,7 +60,10 @@ class DroidDifficultyCalculator : DifficultyCalculator<DroidPlayableBeatmap, Dro
         sliderCount = playableBeatmap.hitObjects.sliderCount
         spinnerCount = playableBeatmap.hitObjects.spinnerCount
         overallDifficulty = playableBeatmap.difficulty.od.toDouble()
-        maximumScore = beatmap.calculateMaximumScore(playableBeatmap.mods) + DroidScoreUtils.calculateMaximumSpinnerBonus(playableBeatmap)
+
+        maximumScore =
+            beatmap.calculateMaximumScore(playableBeatmap.mods) +
+            DroidScoreUtils.calculateMaximumSpinnerBonus(beatmap, playableBeatmap)
 
         populateAimAttributes(skills, forReplay)
         populateTapAttributes(skills, objects, forReplay)
@@ -212,7 +215,7 @@ class DroidDifficultyCalculator : DifficultyCalculator<DroidPlayableBeatmap, Dro
 
         var inSpeedSection = false
         var firstSpeedObjectIndex = 0
-        val clockRate = ModUtils.calculateRateWithMods(mods)
+        val clockRate = mods.calculateRate()
 
         for (i in 2 until objects.size) {
             val current = objects[i]
@@ -251,7 +254,7 @@ class DroidDifficultyCalculator : DifficultyCalculator<DroidPlayableBeatmap, Dro
                 possibleThreeFingeredSections.add(HighStrainSection(
                     firstSpeedObjectIndex,
                     lastSpeedObjectIndex,
-                    calculateThreeFingerSummedStrain(tapNoCheese.objectDifficulties.subList(firstSpeedObjectIndex, lastSpeedObjectIndex))
+                    calculateThreeFingerSummedStrain(tapNoCheese.objectDifficulties.subList(firstSpeedObjectIndex, lastSpeedObjectIndex + 1))
                 ))
             }
         }
@@ -270,7 +273,7 @@ class DroidDifficultyCalculator : DifficultyCalculator<DroidPlayableBeatmap, Dro
     ) {
         val flashlight = skills.find<DroidFlashlight>() ?: return
 
-        flashlightDifficulty = sqrt(flashlight.difficultyValue()) * 0.18
+        flashlightDifficulty = calculateDifficultyRating(flashlight.difficultyValue())
     }
 
     private fun DroidDifficultyAttributes.populateReadingAttributes(
