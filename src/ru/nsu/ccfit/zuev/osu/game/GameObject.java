@@ -10,7 +10,6 @@ import com.osudroid.beatmaps.hitobjects.HitObject;
 import com.osudroid.game.Cursor;
 import com.osudroid.game.CursorEvent;
 import com.osudroid.game.PressResult;
-import com.osudroid.mods.ModRelax;
 import com.rian.andengine.modifier.UniversalModifier;
 import com.rian.andengine.modifier.UniversalModifierSequence;
 
@@ -146,7 +145,7 @@ public abstract class GameObject {
                     }
 
                     // Case 2
-                    if (objectElapsedTime >= -ModRelax.RELAX_LENIENCY / 1000 && isHit) {
+                    if (objectElapsedTime >= 0 && isHit) {
                         return hitResult.withEvent(event);
                     }
                 }
@@ -157,7 +156,7 @@ public abstract class GameObject {
 
                     // Only consider case 2 in this scenario, as the event should logically be marked as a move event
                     // even if it's a down event (no new events mean the user keeps pressing on the same spot).
-                    if (event != null && !event.isActionUp() && objectElapsedTime >= -ModRelax.RELAX_LENIENCY / 1000 && isHit(hitObject, event)) {
+                    if (event != null && !event.isActionUp() && objectElapsedTime >= 0 && isHit(hitObject, event)) {
                         return hitResult.withEvent(event);
                     }
                 }
