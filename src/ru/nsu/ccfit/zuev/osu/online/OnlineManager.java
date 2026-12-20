@@ -56,13 +56,13 @@ import ru.nsu.ccfit.zuev.osu.scoring.BeatmapLeaderboardScoringMode;
 import ru.nsu.ccfit.zuev.osuplus.BuildConfig;
 
 public class OnlineManager {
-    public static final String hostname = "dev.v4rx.me";
+    public static final String hostname = "v4rx.me";
     public static final String endpoint = "https://" + hostname + "/api/";
     public static final String updateEndpoint = endpoint + "update.php?lang=";
     public static final String attestationChallengeEndpoint = endpoint + "attestation_challenge.php";
     public static final String defaultAvatarURL = getAvatarURL(0);
     public static final String profileBannerEndpoint = "https://" + hostname + "/user/banner/";
-    private static final String onlineVersion = "11";
+    private static final String onlineVersion = "12";
 
     public static final OkHttpClient client = new OkHttpClient();
 
