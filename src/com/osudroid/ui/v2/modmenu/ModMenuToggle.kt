@@ -68,7 +68,9 @@ class ModMenuToggle(var mod: Mod): UIButton() {
         }
 
         onActionUp = {
-            if (isSelected) {
+            if (mod is ModRelax && isSelected) {
+                // Relax can only be removed automatically when selecting Autoplay or Autopilot.
+            } else if (isSelected) {
                 ModMenu.removeMod(mod)
                 ResourceManager.getInstance().getSound("check-off")?.play()
             } else {

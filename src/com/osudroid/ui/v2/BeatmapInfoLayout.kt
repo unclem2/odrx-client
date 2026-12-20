@@ -282,8 +282,8 @@ class BeatmapInfoLayout : UILinearContainer() {
 
     companion object {
         init {
-            ResourceManager.getInstance().loadHighQualityAsset("clock", "clock.png")
-            ResourceManager.getInstance().loadHighQualityAsset("bpm", "bpm.png")
+            ResourceManager.getInstance().loadHighQualityAsset("clock", "gfx/clock.png")
+            ResourceManager.getInstance().loadHighQualityAsset("bpm", "gfx/bpm.png")
         }
     }
 }

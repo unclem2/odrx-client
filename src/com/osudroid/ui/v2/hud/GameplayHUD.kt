@@ -225,8 +225,8 @@ class GameplayHUD : UIContainer(), IGameplayEvents {
     //region Elements events
 
     private fun loadEditModeAssets() {
-        ResourceManager.getInstance().loadHighQualityAsset("delete", "delete.png")
-        ResourceManager.getInstance().loadHighQualityAsset("restore", "restore.png")
+        ResourceManager.getInstance().loadHighQualityAsset("delete", "gfx/delete.png")
+        ResourceManager.getInstance().loadHighQualityAsset("restore", "gfx/restore.png")
     }
 
     /**

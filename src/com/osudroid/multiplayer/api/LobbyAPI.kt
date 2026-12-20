@@ -18,7 +18,7 @@ object LobbyAPI {
     /**
      * The hostname.
      */
-    const val HOST = "https://multi.v4rx.me"
+    const val HOST = "https://multi.v4rx.me/multi"
 
     /**
      * The invite link host.

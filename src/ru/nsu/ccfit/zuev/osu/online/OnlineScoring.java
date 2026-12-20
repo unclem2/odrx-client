@@ -156,6 +156,7 @@ public class OnlineScoring {
                     }
 
                     try {
+                        OnlineManager.getInstance().socketSubmitNotify(beatmap.getMD5());
                         success = OnlineManager.getInstance().sendRecord(beatmap, recordData, replayPath);
                     } catch (OnlineManager.OnlineManagerException e) {
                         Debug.e("Login error: " + e.getMessage());

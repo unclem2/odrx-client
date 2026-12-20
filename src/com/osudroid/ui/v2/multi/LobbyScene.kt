@@ -44,8 +44,8 @@ class LobbyScene : UIScene() {
 
 
     init {
-        ResourceManager.getInstance().loadHighQualityAsset("refresh", "refresh.png")
-        ResourceManager.getInstance().loadHighQualityAsset("search-small", "search-small.png")
+        ResourceManager.getInstance().loadHighQualityAsset("refresh", "gfx/refresh.png")
+        ResourceManager.getInstance().loadHighQualityAsset("search-small", "gfx/search-small.png")
 
         linearContainer {
             orientation = Orientation.Vertical

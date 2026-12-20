@@ -25,7 +25,7 @@ public abstract class BaseTextureRegion {
 	// Fields
 	// ===========================================================
 
-	protected final ITexture mTexture;
+	protected ITexture mTexture;
 
 	protected final TextureRegionBuffer mTextureRegionBuffer;
 

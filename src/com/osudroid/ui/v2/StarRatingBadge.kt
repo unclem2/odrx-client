@@ -63,7 +63,7 @@ class StarRatingBadge : UIBadge() {
 
     companion object {
         init {
-            ResourceManager.getInstance().loadHighQualityAsset("star-xs", "star.png")
+            ResourceManager.getInstance().loadHighQualityAsset("star-xs", "gfx/star.png")
         }
     }
 }

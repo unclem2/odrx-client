@@ -95,7 +95,7 @@ object CalibrationScene : UIScene() {
     private lateinit var highPrecisionToggle: UICheckbox
 
     init {
-        ResourceManager.getInstance().loadHighQualityAsset("back-arrow", "back-arrow.png")
+        ResourceManager.getInstance().loadHighQualityAsset("back-arrow", "gfx/back-arrow.png")
 
         isBackgroundEnabled = false
 

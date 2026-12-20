@@ -34,6 +34,15 @@ public class TextureRegion extends BaseTextureRegion {
 	// Methods for/from SuperClass/Interfaces
 	// ===========================================================
 
+	public void updateTexture(final ITexture pTexture, final int pTexturePositionX, final int pTexturePositionY, final int pWidth, final int pHeight) {
+		this.mTexture = pTexture;
+		this.mTexturePositionX = pTexturePositionX;
+		this.mTexturePositionY = pTexturePositionY;
+		this.mWidth = pWidth;
+		this.mHeight = pHeight;
+		this.updateTextureRegionBuffer();
+	}
+
 	@Override
 	public TextureRegion deepCopy() {
 		return new TextureRegion(this.mTexture, this.mTexturePositionX, this.mTexturePositionY, this.mWidth, this.mHeight);

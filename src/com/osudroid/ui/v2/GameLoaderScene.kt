@@ -39,7 +39,7 @@ class GameLoaderScene(private val gameScene: GameScene, private val beatmapInfo:
     private var minimumTimeout = if (isRestart) 500L else 2000L
 
     init {
-        ResourceManager.getInstance().loadHighQualityAsset("back-arrow", "back-arrow.png")
+        ResourceManager.getInstance().loadHighQualityAsset("back-arrow", "gfx/back-arrow.png")
 
         // Background
         sprite {
@@ -67,7 +67,7 @@ class GameLoaderScene(private val gameScene: GameScene, private val beatmapInfo:
             scaleCenter = Anchor.Center
 
             if (beatmapInfo.epilepsyWarning) {
-                ResourceManager.getInstance().loadHighQualityAsset("warning", "warning.png")
+                ResourceManager.getInstance().loadHighQualityAsset("warning", "gfx/warning.png")
 
                 linearContainer {
                     x = 60f

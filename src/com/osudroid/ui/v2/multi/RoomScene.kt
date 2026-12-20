@@ -141,16 +141,16 @@ class RoomScene(
 
 
     init {
-        ResourceManager.getInstance().loadHighQualityAsset("mods", "mods.png")
-        ResourceManager.getInstance().loadHighQualityAsset("logout", "logout.png")
-        ResourceManager.getInstance().loadHighQualityAsset("swap", "swap.png")
-        ResourceManager.getInstance().loadHighQualityAsset("clock", "clock.png")
-        ResourceManager.getInstance().loadHighQualityAsset("bpm", "bpm.png")
-        ResourceManager.getInstance().loadHighQualityAsset("chat", "chat.png")
-        ResourceManager.getInstance().loadHighQualityAsset("download", "download.png")
-        ResourceManager.getInstance().loadHighQualityAsset("send", "send.png")
-        ResourceManager.getInstance().loadHighQualityAsset("settings-icon", "settings-icon.png")
-        ResourceManager.getInstance().loadHighQualityAsset("missing", "missing.png")
+        ResourceManager.getInstance().loadHighQualityAsset("mods", "gfx/mods.png")
+        ResourceManager.getInstance().loadHighQualityAsset("logout", "gfx/logout.png")
+        ResourceManager.getInstance().loadHighQualityAsset("swap", "gfx/swap.png")
+        ResourceManager.getInstance().loadHighQualityAsset("clock", "gfx/clock.png")
+        ResourceManager.getInstance().loadHighQualityAsset("bpm", "gfx/bpm.png")
+        ResourceManager.getInstance().loadHighQualityAsset("chat", "gfx/chat.png")
+        ResourceManager.getInstance().loadHighQualityAsset("download", "gfx/download.png")
+        ResourceManager.getInstance().loadHighQualityAsset("send", "gfx/send.png")
+        ResourceManager.getInstance().loadHighQualityAsset("settings-icon", "gfx/settings-icon.png")
+        ResourceManager.getInstance().loadHighQualityAsset("missing", "gfx/missing.png")
 
         RoomAPI.playerEventListener = this
         RoomAPI.roomEventListener = this

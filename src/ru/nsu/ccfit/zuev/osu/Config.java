@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.SharedPreferences.Editor;
 import android.os.Environment;
+import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.util.Log;
 
@@ -543,6 +544,10 @@ public class Config {
 
     public static String getOnlineDeviceID() {
         return onlineDeviceID;
+    }
+
+    public static String getAndroidDeviceID() {
+        return Settings.Secure.getString(context.getContentResolver(), Settings.Secure.ANDROID_ID);
     }
 
     public static String getCachePath() {

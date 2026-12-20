@@ -46,6 +46,7 @@ import com.osudroid.beatmaps.BeatmapCache;
 import com.osudroid.debug.DebugPlaygroundScene;
 import com.osudroid.resources.R;
 import com.osudroid.ui.FPSCounter;
+import com.osudroid.ui.SocketStatusCounter;
 import com.osudroid.ui.v2.GameLoaderScene;
 import com.osudroid.utils.Execution;
 import com.reco1l.andengine.UIEngine;
@@ -261,7 +262,9 @@ public class MainActivity extends BaseGameActivity implements
 
     @Override
     public void onLoadResources() {
+        SongService.initBASS();
         ResourceManager.getInstance().Init(mEngine, this);
+        ResourceManager.getInstance().loadSkin(Config.getSkinPath());
         ResourceManager.getInstance().loadHighQualityAsset("welcome", "gfx/welcome.png");
         ResourceManager.getInstance().loadHighQualityAsset("loading_start", "gfx/loading.png");
 
@@ -271,35 +274,35 @@ public class MainActivity extends BaseGameActivity implements
         // Setting the scene as fast as we can
         getEngine().setScene(SplashScene.INSTANCE.getScene());
 
-        ResourceManager.getInstance().loadHighQualityAsset("logo", "logo.png");
-        ResourceManager.getInstance().loadHighQualityAsset("play", "play.png");
-        ResourceManager.getInstance().loadHighQualityAsset("solo", "solo.png");
-        ResourceManager.getInstance().loadHighQualityAsset("multi", "multi.png");
-        ResourceManager.getInstance().loadHighQualityAsset("back", "back.png");
-        ResourceManager.getInstance().loadHighQualityAsset("exit", "exit.png");
-        ResourceManager.getInstance().loadHighQualityAsset("beatmap_downloader", "beatmap_downloader.png");
-        ResourceManager.getInstance().loadHighQualityAsset("options", "options.png");
-        ResourceManager.getInstance().loadHighQualityAsset("offline-avatar", "offline-avatar.png");
+        ResourceManager.getInstance().loadHighQualityAsset("logo", "gfx/logo.png");
+        ResourceManager.getInstance().loadHighQualityAsset("play", "gfx/play.png");
+        ResourceManager.getInstance().loadHighQualityAsset("solo", "gfx/solo.png");
+        ResourceManager.getInstance().loadHighQualityAsset("multi", "gfx/multi.png");
+        ResourceManager.getInstance().loadHighQualityAsset("back", "gfx/back.png");
+        ResourceManager.getInstance().loadHighQualityAsset("exit", "gfx/exit.png");
+        ResourceManager.getInstance().loadHighQualityAsset("beatmap_downloader", "gfx/beatmap_downloader.png");
+        ResourceManager.getInstance().loadHighQualityAsset("options", "gfx/options.png");
+        ResourceManager.getInstance().loadHighQualityAsset("offline-avatar", "gfx/offline-avatar.png");
         ResourceManager.getInstance().loadHighQualityAsset("star", "gfx/star.png");
-        ResourceManager.getInstance().loadHighQualityAsset("chat", "chat.png");
-        ResourceManager.getInstance().loadHighQualityAsset("team_vs", "team_vs.png");
-        ResourceManager.getInstance().loadHighQualityAsset("head_head", "head_head.png");
-        ResourceManager.getInstance().loadHighQualityAsset("crown", "crown.png");
-        ResourceManager.getInstance().loadHighQualityAsset("missing", "missing.png");
-        ResourceManager.getInstance().loadHighQualityAsset("lock", "lock.png");
-        ResourceManager.getInstance().loadHighQualityAsset("unlock", "unlock.png");
-        ResourceManager.getInstance().loadHighQualityAsset("music_play", "music_play.png");
-        ResourceManager.getInstance().loadHighQualityAsset("music_pause", "music_pause.png");
-        ResourceManager.getInstance().loadHighQualityAsset("music_stop", "music_stop.png");
-        ResourceManager.getInstance().loadHighQualityAsset("music_next", "music_next.png");
-        ResourceManager.getInstance().loadHighQualityAsset("music_prev", "music_prev.png");
-        ResourceManager.getInstance().loadHighQualityAsset("music_np", "music_np.png");
-        ResourceManager.getInstance().loadHighQualityAsset("songselect-top", "songselect-top.png");
-        ResourceManager.getInstance().loadHighQualityAsset("back-arrow", "back-arrow.png");
-        ResourceManager.getInstance().loadHighQualityAsset("reset", "reset.png");
-        ResourceManager.getInstance().loadHighQualityAsset("check", "check.png");
-        ResourceManager.getInstance().loadHighQualityAsset("plus", "plus.png");
-        ResourceManager.getInstance().loadHighQualityAsset("minus", "minus.png");
+        ResourceManager.getInstance().loadHighQualityAsset("chat", "gfx/chat.png");
+        ResourceManager.getInstance().loadHighQualityAsset("team_vs", "gfx/team_vs.png");
+        ResourceManager.getInstance().loadHighQualityAsset("head_head", "gfx/head_head.png");
+        ResourceManager.getInstance().loadHighQualityAsset("crown", "gfx/crown.png");
+        ResourceManager.getInstance().loadHighQualityAsset("missing", "gfx/missing.png");
+        ResourceManager.getInstance().loadHighQualityAsset("lock", "gfx/lock.png");
+        ResourceManager.getInstance().loadHighQualityAsset("unlock", "gfx/unlock.png");
+        ResourceManager.getInstance().loadHighQualityAsset("music_play", "gfx/music_play.png");
+        ResourceManager.getInstance().loadHighQualityAsset("music_pause", "gfx/music_pause.png");
+        ResourceManager.getInstance().loadHighQualityAsset("music_stop", "gfx/music_stop.png");
+        ResourceManager.getInstance().loadHighQualityAsset("music_next", "gfx/music_next.png");
+        ResourceManager.getInstance().loadHighQualityAsset("music_prev", "gfx/music_prev.png");
+        ResourceManager.getInstance().loadHighQualityAsset("music_np", "gfx/music_np.png");
+        ResourceManager.getInstance().loadHighQualityAsset("songselect-top", "gfx/songselect-top.png");
+        ResourceManager.getInstance().loadHighQualityAsset("back-arrow", "gfx/back-arrow.png");
+        ResourceManager.getInstance().loadHighQualityAsset("reset", "gfx/reset.png");
+        ResourceManager.getInstance().loadHighQualityAsset("check", "gfx/check.png");
+        ResourceManager.getInstance().loadHighQualityAsset("plus", "gfx/plus.png");
+        ResourceManager.getInstance().loadHighQualityAsset("minus", "gfx/minus.png");
 
         File bg;
         if ((bg = new File(Config.getSkinPath() + "menu-background.png")).exists()
@@ -328,7 +331,10 @@ public class MainActivity extends BaseGameActivity implements
     public void onLoadComplete() {
         Execution.async(() -> {
             GlobalManager.getInstance().init();
-            Execution.updateThread(() -> UIEngine.getCurrent().getOverlay().attachChild(new FPSCounter()));
+            Execution.updateThread(() -> {
+                UIEngine.getCurrent().getOverlay().attachChild(new FPSCounter());
+                UIEngine.getCurrent().getOverlay().attachChild(new SocketStatusCounter());
+            });
             analytics.logEvent(FirebaseAnalytics.Event.APP_OPEN, null);
             GlobalManager.getInstance().setLoadingProgress(50);
             checkNewSkins();

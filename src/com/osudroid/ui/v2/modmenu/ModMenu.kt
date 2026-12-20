@@ -79,15 +79,17 @@ object ModMenu : UIScene() {
 
     private var calculationJob: Job? = null
 
+    private var isClearing = false
+
 
     init {
         isBackgroundEnabled = false
 
-        ResourceManager.getInstance().loadHighQualityAsset("back-arrow", "back-arrow.png")
-        ResourceManager.getInstance().loadHighQualityAsset("tune", "tune.png")
-        ResourceManager.getInstance().loadHighQualityAsset("backspace", "backspace.png")
-        ResourceManager.getInstance().loadHighQualityAsset("search-small", "search-small.png")
-        ResourceManager.getInstance().loadHighQualityAsset("settings", "settings.png")
+        ResourceManager.getInstance().loadHighQualityAsset("back-arrow", "gfx/back-arrow.png")
+        ResourceManager.getInstance().loadHighQualityAsset("tune", "gfx/tune.png")
+        ResourceManager.getInstance().loadHighQualityAsset("backspace", "gfx/backspace.png")
+        ResourceManager.getInstance().loadHighQualityAsset("search-small", "gfx/search-small.png")
+        ResourceManager.getInstance().loadHighQualityAsset("settings", "gfx/settings.png")
 
         customizationMenu = ModCustomizationMenu()
 
@@ -323,6 +325,9 @@ object ModMenu : UIScene() {
         attachChild(customizationMenu)
 
         modPresetsSection.loadPresets()
+        
+        // Auto-enable Relax mod on startup
+        addMod(ModRelax())
     }
 
 
@@ -527,28 +532,37 @@ object ModMenu : UIScene() {
     }
 
     fun clear() {
-        cancelCalculationJob()
+        isClearing = true
+        try {
+            cancelCalculationJob()
 
-        val room = Multiplayer.room
-        val isHost = Multiplayer.isRoomHost
+            val room = Multiplayer.room
+            val isHost = Multiplayer.isRoomHost
 
-        enabledMods.toList().fastForEach {
-            val mod = it.second
+            enabledMods.toList().fastForEach {
+                val mod = it.second
 
-            if (room != null) {
-                // For non-host in multiplayer, we want to keep mods that are not allowed to be selected by the player
-                // since only the host can change those mods.
-                if (!isHost && room.gameplaySettings.isFreeMod && !mod.isValidForMultiplayerAsFreeMod) {
+                if (mod is ModRelax) {
                     return@fastForEach
                 }
 
-                // Special handling for the ScoreV2 mod, which is used by the ScoreV2 win condition.
-                if (mod is ModScoreV2) {
-                    return@fastForEach
+                if (room != null) {
+                    // For non-host in multiplayer, we want to keep mods that are not allowed to be selected by the player
+                    // since only the host can change those mods.
+                    if (!isHost && room.gameplaySettings.isFreeMod && !mod.isValidForMultiplayerAsFreeMod) {
+                        return@fastForEach
+                    }
+
+                    // Special handling for the ScoreV2 mod, which is used by the ScoreV2 win condition.
+                    if (mod is ModScoreV2) {
+                        return@fastForEach
+                    }
                 }
+
+                removeMod(mod::class)
             }
-
-            removeMod(mod::class)
+        } finally {
+            isClearing = false
         }
     }
 
@@ -636,6 +650,10 @@ object ModMenu : UIScene() {
 
     fun removeMod(modClass: KClass<out Mod>) {
 
+        if (modClass == ModRelax::class) {
+            return
+        }
+
         if (modClass !in enabledMods) {
             return
         }
@@ -650,6 +668,13 @@ object ModMenu : UIScene() {
         queueModChange(toggle.mod)
 
         toggle.mod = modClass.createInstance()
+
+        // Auto-enable Relax when Autoplay or Autopilot is removed (unless we're clearing all mods)
+        if (!isClearing &&
+            (modClass == ModAutoplay::class || modClass == ModAutopilot::class) &&
+            ModRelax::class !in enabledMods) {
+            addMod(ModRelax())
+        }
     }
 
     //endregion

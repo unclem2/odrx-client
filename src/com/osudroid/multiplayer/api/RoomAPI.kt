@@ -238,7 +238,7 @@ object RoomAPI {
             return@Listener
         }
 
-        val json = it[0] as? JSONObject ?: run {
+        val json = it[1] as? JSONObject ?: run {
             Multiplayer.log("WARNING: initialConnection — unexpected payload type: ${it.contentToString()}")
             return@Listener
         }

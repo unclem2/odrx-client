@@ -53,8 +53,6 @@ public class GlobalManager {
         setLoadingProgress(10);
         setMainScene(new MainScene());
         getMainScene().load(mainActivity);
-        setInfo("Loading skin...");
-        ResourceManager.getInstance().loadSkin(Config.getSkinPath());
         setLoadingProgress(30);
         setGameScene(new GameScene(getEngine()));
         setSongMenu(new SongMenu());

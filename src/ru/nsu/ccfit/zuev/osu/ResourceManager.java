@@ -29,6 +29,7 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -103,6 +104,7 @@ public class ResourceManager {
     private final Map<String, Integer> customFrameCount = new HashMap<>();
     private final Map<String, TextureRegion> customTextures = new HashMap<>();
     private final Map<String, BassSoundProvider> customSounds = new HashMap<>();
+    private final Set<String> customSkinTextures = new HashSet<>();
 
     private Engine engine;
     private Context context;
@@ -130,6 +132,7 @@ public class ResourceManager {
         customSounds.clear();
         customTextures.clear();
         customFrameCount.clear();
+        customSkinTextures.clear();
 
         initSecurityUtils();
     }
@@ -147,10 +150,8 @@ public class ResourceManager {
 
         loadCustomSkin(folder);
 
-        loadTexture("defaultapproachcircle", "gfx/approachcircle.png", false);
-        loadTexture("ranking_enabled_score", "ranking_enabled_score.png", false);
-        loadTexture("ranking_enabled_pp", "ranking_enabled_pp.png", false);
-        loadTexture("ranking_disabled", "ranking_disabled.png", false);
+        if (!textures.containsKey("defaultapproachcircle"))
+            loadTexture("defaultapproachcircle", "gfx/approachcircle.png", false);
         loadTexture("flashlight_cursor", "flashlight_cursor.png", false, TextureOptions.BILINEAR_PREMULTIPLYALPHA);
 
         if (!textures.containsKey("lighting"))
@@ -162,6 +163,8 @@ public class ResourceManager {
     public void loadCustomSkin(String folder) {
 
         if (!folder.endsWith("/")) folder += "/";
+
+        customSkinTextures.clear();
 
         File[] skinFiles = null;
         File skinFolder = new File(folder);
@@ -278,6 +281,7 @@ public class ResourceManager {
 
                 if (availableFiles.containsKey(textureName)) {
                     loadTexture(textureName, Objects.requireNonNull(availableFiles.get(textureName)).getPath(), true);
+                    customSkinTextures.add(textureName);
                 } else {
                     if (!isDefaultSkin && any(OPTIONAL_TEXTURES, textureName::startsWith)) {
                         unloadTexture(textureName);
@@ -348,14 +352,6 @@ public class ResourceManager {
             Debug.e("Resources: " + e.getMessage(), e);
         }
 
-        loadTexture("ranking_button", "ranking_button.png", false);
-        loadTexture("ranking_enabled_score", "ranking_enabled_score.png", false);
-        loadTexture("ranking_enabled_pp", "ranking_enabled_pp.png", false);
-        loadTexture("ranking_disabled", "ranking_disabled.png", false);
-        loadTexture("selection-approved", "selection-approved.png", false);
-        loadTexture("selection-loved", "selection-loved.png", false);
-        loadTexture("selection-question", "selection-question.png", false);
-        loadTexture("selection-ranked", "selection-ranked.png", false);
         if (!textures.containsKey("lighting"))
             textures.put("lighting", null);
     }
@@ -501,7 +497,7 @@ public class ResourceManager {
 
     public TextureRegion loadTexture(final String resname, final String file,
                                      final boolean external, final TextureOptions opt, Engine engine) {
-        TextureRegion region;
+        TextureRegion newRegion;
         if (external) {
             var texFile = new File(file);
             var isHDTexture = false;
@@ -524,9 +520,8 @@ public class ResourceManager {
             }
 
             final BitmapTextureAtlas tex = new BitmapTextureAtlas(source.getWidth(), source.getHeight(), opt);
-            region = TextureRegionFactory.createFromSource(tex, source, 0, 0, false);
+            newRegion = TextureRegionFactory.createFromSource(tex, source, 0, 0, false);
             engine.getTextureManager().loadTexture(tex);
-            textures.put(resname, region);
         } else {
             final QualityAssetBitmapSource source;
 
@@ -540,41 +535,77 @@ public class ResourceManager {
                 return null;
             }
             final BitmapTextureAtlas tex = new BitmapTextureAtlas(source.getWidth(), source.getHeight(), opt);
-            region = TextureRegionFactory.createFromSource(tex, source, 0, 0, false);
+            newRegion = TextureRegionFactory.createFromSource(tex, source, 0, 0, false);
             engine.getTextureManager().loadTexture(tex);
-            textures.put(resname, region);
         }
 
-        return region;
+        var existing = textures.get(resname);
+        if (existing instanceof TextureRegion) {
+            TextureRegion existingRegion = (TextureRegion) existing;
+            var oldTexture = existingRegion.getTexture();
+            existingRegion.updateTexture(newRegion.getTexture(), newRegion.getTexturePositionX(), newRegion.getTexturePositionY(), newRegion.getWidth(), newRegion.getHeight());
+            if (oldTexture != newRegion.getTexture()) {
+                engine.getTextureManager().unloadTexture(oldTexture);
+            }
+            return existingRegion;
+        }
+
+        textures.put(resname, newRegion);
+        return newRegion;
     }
 
     public TextureRegion loadHighQualityAsset(final String resname,
                                               final String file) {
-        TextureRegion region;
+        if (customSkinTextures.contains(resname)) {
+            return textures.get(resname);
+        }
 
         final QualityAssetBitmapSource source = new QualityAssetBitmapSource(context, file);
         if (source.getWidth() == 0 || source.getHeight() == 0) {
-            return null;
+            return textures.get(resname);
         }
 
         final BitmapTextureAtlas tex = new BitmapTextureAtlas(source.getWidth(), source.getHeight(), TextureOptions.BILINEAR);
-        region = TextureRegionFactory.createFromSource(tex, source, 0, 0, false);
+        TextureRegion newRegion = TextureRegionFactory.createFromSource(tex, source, 0, 0, false);
         engine.getTextureManager().loadTexture(tex);
-        textures.put(resname, region);
 
-        return region;
+        var existing = textures.get(resname);
+        if (existing instanceof TextureRegion) {
+            TextureRegion existingRegion = (TextureRegion) existing;
+            var oldTexture = existingRegion.getTexture();
+            existingRegion.updateTexture(newRegion.getTexture(), newRegion.getTexturePositionX(), newRegion.getTexturePositionY(), newRegion.getWidth(), newRegion.getHeight());
+            if (oldTexture != newRegion.getTexture()) {
+                engine.getTextureManager().unloadTexture(oldTexture);
+            }
+            return existingRegion;
+        }
+
+        textures.put(resname, newRegion);
+        return newRegion;
     }
 
     public TextureRegion loadHighQualityFile(final String resname, final File file) {
         QualityFileBitmapSource source = new QualityFileBitmapSource(file);
         if (source.getWidth() == 0 || source.getHeight() == 0) {
-            return null;
+            return textures.get(resname);
         }
         BitmapTextureAtlas tex = new BitmapTextureAtlas(source.getWidth(), source.getHeight(), TextureOptions.BILINEAR);
-        TextureRegion region = TextureRegionFactory.createFromSource(tex, source, 0, 0, false);
+        TextureRegion newRegion = TextureRegionFactory.createFromSource(tex, source, 0, 0, false);
         engine.getTextureManager().loadTexture(tex);
-        textures.put(resname, region);
-        return region;
+
+        var existing = textures.get(resname);
+        if (existing instanceof TextureRegion) {
+            TextureRegion existingRegion = (TextureRegion) existing;
+            var oldTexture = existingRegion.getTexture();
+            existingRegion.updateTexture(newRegion.getTexture(), newRegion.getTexturePositionX(), newRegion.getTexturePositionY(), newRegion.getWidth(), newRegion.getHeight());
+            if (oldTexture != newRegion.getTexture()) {
+                engine.getTextureManager().unloadTexture(oldTexture);
+            }
+            return existingRegion;
+        }
+
+        textures.put(resname, newRegion);
+        return newRegion;
     }
 
     public void loadHighQualityFileUnderFolder(File folder) {

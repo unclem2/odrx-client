@@ -2,6 +2,7 @@ package com.osudroid.utils
 
 import com.reco1l.toolkt.kotlin.fastForEach
 import com.osudroid.mods.*
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.collections.iterator
 import kotlin.reflect.KClass
@@ -183,29 +184,29 @@ open class ModHashMap : ConcurrentHashMap<Class<out Mod>, Mod> {
         }
 
         if (customSpeed != null) {
-            append("x%.2f|".format(customSpeed.trackRateMultiplier))
+            append(String.format(Locale.US, "x%.2f|", customSpeed.trackRateMultiplier))
         }
 
         difficultyAdjust?.let {
             if (it.ar != null) {
-                append("AR%.1f|".format(it.ar))
+                append(String.format(Locale.US, "AR%.1f|", it.ar))
             }
 
             if (it.od != null) {
-                append("OD%.1f|".format(it.od))
+                append(String.format(Locale.US, "OD%.1f|", it.od))
             }
 
             if (it.cs != null) {
-                append("CS%.1f|".format(it.cs))
+                append(String.format(Locale.US, "CS%.1f|", it.cs))
             }
 
             if (it.hp != null) {
-                append("HP%.1f|".format(it.hp))
+                append(String.format(Locale.US, "HP%.1f|", it.hp))
             }
         }
 
         if (flashlight != null && flashlight.followDelay != ModFlashlight.DEFAULT_FOLLOW_DELAY) {
-            append("FLD%.2f|".format(flashlight.followDelay))
+            append(String.format(Locale.US, "FLD%.2f|", flashlight.followDelay))
         }
     }.substringBeforeLast('|')
 

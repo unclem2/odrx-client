@@ -18,7 +18,7 @@ import java.util.Calendar
 import javax.microedition.khronos.opengles.GL10
 
 fun addSnowfall(scene: Scene, context: Context) {
-    val snowflakeTextures = ResourceManager.getInstance().loadHighQualityAsset("snow", "snow.png")
+    val snowflakeTextures = ResourceManager.getInstance().loadHighQualityAsset("snow", "gfx/snow.png")
 
     val isLowEndDevice = DevicePerformanceUtil.isLowEndDevice(context)
     val maxParticles = if (isLowEndDevice) 15 else 75
@@ -62,10 +62,10 @@ fun addSnowfall(scene: Scene, context: Context) {
 }
 
 fun addFireworks(scene: Scene, context: Context) {
-    val rocketTexture = ResourceManager.getInstance().loadHighQualityAsset("firework_rocket", "firework_rocket.png")
-    val explosionTexture1 = ResourceManager.getInstance().loadHighQualityAsset("firework_explosion1", "firework_explosion1.png")
-    val explosionTexture2 = ResourceManager.getInstance().loadHighQualityAsset("firework_explosion2", "firework_explosion2.png")
-    val explosionTexture3 = ResourceManager.getInstance().loadHighQualityAsset("firework_explosion3", "firework_explosion3.png")
+    val rocketTexture = ResourceManager.getInstance().loadHighQualityAsset("firework_rocket", "gfx/firework_rocket.png")
+    val explosionTexture1 = ResourceManager.getInstance().loadHighQualityAsset("firework_explosion1", "gfx/firework_explosion1.png")
+    val explosionTexture2 = ResourceManager.getInstance().loadHighQualityAsset("firework_explosion2", "gfx/firework_explosion2.png")
+    val explosionTexture3 = ResourceManager.getInstance().loadHighQualityAsset("firework_explosion3", "gfx/firework_explosion3.png")
 
     val explosionTextures = listOf(explosionTexture1, explosionTexture2, explosionTexture3)
 

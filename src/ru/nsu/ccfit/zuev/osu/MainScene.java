@@ -474,7 +474,7 @@ public class MainScene implements IUpdateHandler {
         scene.registerTouchArea(music_next);
 
         if (BuildConfig.DEBUG) {
-            ResourceManager.getInstance().loadHighQualityAsset("dev-build-overlay", "dev-build-overlay.png");
+            ResourceManager.getInstance().loadHighQualityAsset("dev-build-overlay", "gfx/dev-build-overlay.png");
 
             UISprite debugOverlay = new UISprite(ResourceManager.getInstance().getTexture("dev-build-overlay"));
             debugOverlay.setPosition(Config.getRES_WIDTH() / 2f, Config.getRES_HEIGHT());

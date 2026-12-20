@@ -1,11 +1,14 @@
 package com.osudroid.utils
 
+import com.osudroid.mods.ModAutoplay
+import com.osudroid.mods.ModAutopilot
 import com.osudroid.mods.ModCustomSpeed
 import com.osudroid.mods.ModDifficultyAdjust
 import com.osudroid.mods.ModDoubleTime
 import com.osudroid.mods.ModHardRock
 import com.osudroid.mods.ModHidden
 import com.osudroid.mods.ModReallyEasy
+import com.osudroid.mods.ModRelax
 import com.osudroid.mods.ModReplayV6
 import org.junit.Assert
 import org.junit.Test
@@ -38,6 +41,21 @@ class ModHashMapTest {
         map.put(ModDifficultyAdjust(1f, 1f, 1f, 1f))
 
         Assert.assertEquals(1, map.size)
+    }
+
+    @Test
+    fun `Test relax auto incompatibility with automation mods`() {
+        val map = ModHashMap()
+        map.put(ModRelax())
+        map.put(ModAutoplay())
+
+        Assert.assertNull(map.ofType<ModRelax>())
+        Assert.assertNotNull(map.ofType<ModAutoplay>())
+
+        map.put(ModAutopilot())
+
+        Assert.assertNull(map.ofType<ModRelax>())
+        Assert.assertNotNull(map.ofType<ModAutopilot>())
     }
 
     @Test

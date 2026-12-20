@@ -135,6 +135,7 @@ import ru.nsu.ccfit.zuev.osu.helper.StringTable;
 import ru.nsu.ccfit.zuev.osu.menu.PauseMenu;
 import ru.nsu.ccfit.zuev.osu.menu.ScoreBoardItem;
 import ru.nsu.ccfit.zuev.osu.online.OnlineFileOperator;
+import ru.nsu.ccfit.zuev.osu.online.OnlineManager;
 import ru.nsu.ccfit.zuev.osu.scoring.Replay;
 import ru.nsu.ccfit.zuev.osu.scoring.ResultType;
 import ru.nsu.ccfit.zuev.osu.scoring.ScoringScene;
@@ -144,7 +145,7 @@ import ru.nsu.ccfit.zuev.skins.OsuSkin;
 import ru.nsu.ccfit.zuev.skins.BeatmapSkinManager;
 
 public class GameScene implements GameObjectListener, IOnSceneTouchListener {
-    public static final int CursorCount = 10;
+    public static final int CursorCount = 1;
     private final int maximumActiveCursorCount = 3;
     private final UIEngine engine;
     private Cursor[] cursors = new Cursor[CursorCount];
@@ -1117,7 +1118,6 @@ public class GameScene implements GameObjectListener, IOnSceneTouchListener {
         stat.migrateLegacyMods(parsedBeatmap.getDifficulty());
         stat.calculateModScoreMultiplier(parsedBeatmap.getDifficulty());
         stat.canFail = !stat.getMod().contains(ModNoFail.class)
-                && !stat.getMod().contains(ModRelax.class)
                 && !stat.getMod().contains(ModAutopilot.class)
                 && !stat.getMod().contains(ModAutoplay.class);
 
@@ -1445,6 +1445,7 @@ public class GameScene implements GameObjectListener, IOnSceneTouchListener {
 
         engine.setScene(scene);
         engine.getOverlay().attachChild(hud, 0);
+        OnlineManager.getInstance().socketPlayingNotify(playableBeatmap.getMd5(), lastMods.serializeMods());
 
         if (isHUDEditorMode) {
             ToastLogger.showText(R.string.hudEditor_back_for_menu, false);
@@ -2135,6 +2136,7 @@ public class GameScene implements GameObjectListener, IOnSceneTouchListener {
         ResourceManager.getInstance().getSound("menuhit").play();
 
         float difference = skipTime - gameplayClock.getCurrentTime();
+        OnlineManager.getInstance().socketSkipNotify(parsedBeatmap.getMd5(), difference);
         gameplayClock.seek(skipTime);
 
         Execution.updateThread(() -> {
@@ -2152,7 +2154,7 @@ public class GameScene implements GameObjectListener, IOnSceneTouchListener {
     }
 
     private void onExit() {
-
+        OnlineManager.getInstance().socketLeftNotify(parsedBeatmap.getMd5(), gameplayClock.getCurrentTime() * 1000);
         Execution.updateThread(() -> {
             BeatmapSkinManager.setSkinEnabled(false);
             GameObjectPool.getInstance().purge();
@@ -2188,11 +2190,11 @@ public class GameScene implements GameObjectListener, IOnSceneTouchListener {
         cancelStoryboardLoading();
         cancelVideoLoading();
 
+
         float mSecPassed = gameplayClock.getCurrentTime() * 1000;
         var selectedBeatmap = GlobalManager.getInstance().getSelectedBeatmap();
         var songService = GlobalManager.getInstance().getSongService();
         var songMenu = GlobalManager.getInstance().getSongMenu();
-
         if (songService != null && selectedBeatmap != null) {
             // osu!stable restarts the song back to preview time when the player is in the last 10 seconds *or* 2% of the beatmap.
             boolean continuePreview = mSecPassed < totalLength - 10000 && mSecPassed / totalLength < 0.98f;
@@ -2612,6 +2614,10 @@ public class GameScene implements GameObjectListener, IOnSceneTouchListener {
 
     @Override
     public boolean isObjectHittable(GameObject object) {
+        if (GameHelper.isRelax()) {
+            return true;
+        }
+
         return object == judgeableObject;
     }
 
@@ -2802,6 +2808,9 @@ public class GameScene implements GameObjectListener, IOnSceneTouchListener {
         scene.setIgnoreUpdate(true);
         hud.setIgnoreUpdate(true);
 
+        float elapsedTime = gameplayClock.getCurrentTime() * 1000;
+        String hash = this.playableBeatmap.getMd5();
+        OnlineManager.getInstance().socketPauseNotify(hash, elapsedTime);
         final PauseMenu menu = new PauseMenu(engine, this, false);
         UIEngine.getCurrent().getOverlay().setChildScene(menu.getScene(), false, false, true);
     }
@@ -2812,6 +2821,8 @@ public class GameScene implements GameObjectListener, IOnSceneTouchListener {
             return;
         }
         isGameOver = true;
+
+        OnlineManager.getInstance().socketFailNotify(playableBeatmap.getMd5(), gameplayClock.getCurrentTime() * 1000);
 
         if (!replaying) {
             removeAllCursors();
@@ -2961,6 +2972,7 @@ public class GameScene implements GameObjectListener, IOnSceneTouchListener {
 
             playLoopingSamples();
         }
+        OnlineManager.getInstance().socketPauseNotify(this.playableBeatmap.getMd5(), gameplayClock.getCurrentTime() * 1000);
     }
 
     public boolean isPaused() {

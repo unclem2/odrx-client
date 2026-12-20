@@ -3,6 +3,8 @@ package ru.nsu.ccfit.zuev.osu.online;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 
 import com.google.firebase.analytics.FirebaseAnalytics;
 
@@ -15,8 +17,19 @@ import okhttp3.RequestBody;
 import org.anddev.andengine.util.Debug;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.net.URI;
 import java.util.ArrayList;
+import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+import io.socket.client.IO;
+import io.socket.client.Socket;
+import io.socket.emitter.Emitter;
 
 import ru.nsu.ccfit.zuev.osu.Config;
 import ru.nsu.ccfit.zuev.osu.GlobalManager;
@@ -28,14 +41,15 @@ import ru.nsu.ccfit.zuev.osu.*;
 import ru.nsu.ccfit.zuev.osu.helper.MD5Calculator;
 import ru.nsu.ccfit.zuev.osu.online.PostBuilder.RequestException;
 import ru.nsu.ccfit.zuev.osu.scoring.BeatmapLeaderboardScoringMode;
+import ru.nsu.ccfit.zuev.osuplus.BuildConfig;
 
 public class OnlineManager {
-    public static final String hostname = "osudroid.moe";
+    public static final String hostname = "dev.v4rx.me";
     public static final String endpoint = "https://" + hostname + "/api/";
     public static final String updateEndpoint = endpoint + "update.php?lang=";
     public static final String defaultAvatarURL = getAvatarURL(0);
     public static final String profileBannerEndpoint = "https://" + hostname + "/user/banner/";
-    private static final String onlineVersion = "61";
+    private static final String onlineVersion = "11";
 
     public static final OkHttpClient client = new OkHttpClient();
 
@@ -56,6 +70,55 @@ public class OnlineManager {
     private String avatarURL = "";
     private String profileBannerURL = "";
     private int mapRank;
+
+    private volatile Socket socket;
+
+    private enum SocketState {
+        DISCONNECTED,
+        CONNECTING,
+        CONNECTED,
+        RECONNECT_WAIT
+    }
+
+    private final Object socketLock = new Object();
+    private SocketState socketState = SocketState.DISCONNECTED;
+    private boolean manualSocketDisconnect = true;
+    private long socketGeneration = 0;
+
+    private static final long RECONNECT_DELAY_MS = 1_000;
+    private static final long DEBUG_RECONNECT_DELAY_MS = 500;
+    private static final long MAX_RECONNECT_DELAY_MS = 30_000;
+    private static final int MAX_RECONNECT_ATTEMPTS = 100;
+
+    private int reconnectAttempts = 0;
+    private final Handler reconnectHandler = new Handler(Looper.getMainLooper());
+    private boolean reconnectScheduled = false;
+    private boolean socketUnavailableLogged = false;
+    private File socketLogFile = null;
+
+    private final Runnable reconnectRunnable = () -> {
+        synchronized (socketLock) {
+            reconnectScheduled = false;
+
+            if (manualSocketDisconnect || !stayOnline || ssid.isEmpty()
+                    || socketState != SocketState.RECONNECT_WAIT) {
+                return;
+            }
+
+            if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+                socketState = SocketState.DISCONNECTED;
+                Debug.e("Socket reconnect: max attempts reached, giving up");
+                return;
+            }
+
+            reconnectAttempts++;
+            socketState = SocketState.DISCONNECTED;
+            Debug.i("Socket reconnect attempt " + reconnectAttempts
+                    + "/" + MAX_RECONNECT_ATTEMPTS);
+        }
+
+        connectSocketInternal();
+    };
 
     public static OnlineManager getInstance() {
         if (instance == null) {
@@ -84,6 +147,521 @@ public class OnlineManager {
         this.username = Config.getOnlineUsername();
         this.password = Config.getOnlinePassword();
         this.deviceID = Config.getOnlineDeviceID();
+        this.socketLogFile = new File(Config.getDefaultCorePath() + "/Log", "socket_log.txt");
+    }
+
+    private synchronized void logSocket(String message) {
+        try {
+            if (socketLogFile == null) {
+                socketLogFile = new File(Config.getDefaultCorePath() + "/Log", "socket_log.txt");
+            }
+
+            File parent = socketLogFile.getParentFile();
+            if (parent != null && !parent.exists()) {
+                parent.mkdirs();
+            }
+
+            if (!socketLogFile.exists()) {
+                socketLogFile.createNewFile();
+            }
+
+            String line = "[" + System.currentTimeMillis() + "] " + message + "\n";
+            try (FileOutputStream stream = new FileOutputStream(socketLogFile, true)) {
+                stream.write(line.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void logSocketError(String context, Throwable throwable) {
+        StringWriter stringWriter = new StringWriter();
+        PrintWriter printWriter = new PrintWriter(stringWriter);
+        throwable.printStackTrace(printWriter);
+        printWriter.flush();
+        logSocket(context + "\n" + stringWriter);
+    }
+
+    /**
+     * Starts a fresh socket connection. This method is also used when the
+     * authenticated session changes, so an existing socket is deliberately
+     * replaced.
+     */
+    public void connectSocket() {
+        Socket oldSocket;
+
+        synchronized (socketLock) {
+            manualSocketDisconnect = false;
+            reconnectAttempts = 0;
+            reconnectScheduled = false;
+            reconnectHandler.removeCallbacks(reconnectRunnable);
+
+            socketGeneration++;
+            socketState = SocketState.DISCONNECTED;
+            oldSocket = socket;
+            socket = null;
+        }
+
+        closeSocket(oldSocket);
+        logSocket("connectSocket(): requested new socket connection");
+        connectSocketInternal();
+    }
+
+    private void connectSocketInternal() {
+        final long generation;
+        final Socket oldSocket;
+
+        synchronized (socketLock) {
+            if (manualSocketDisconnect || !stayOnline || ssid.isEmpty()) {
+                logSocket("connectSocketInternal(): skipped, manualDisconnect=" + manualSocketDisconnect
+                        + ", stayOnline=" + stayOnline + ", hasSsid=" + !ssid.isEmpty());
+                return;
+            }
+
+            if (socketState == SocketState.CONNECTING
+                    || socketState == SocketState.CONNECTED) {
+                logSocket("connectSocketInternal(): skipped, state=" + socketState);
+                return;
+            }
+
+            reconnectHandler.removeCallbacks(reconnectRunnable);
+            reconnectScheduled = false;
+
+            socketState = SocketState.CONNECTING;
+            generation = ++socketGeneration;
+            logSocket("connectSocketInternal(): state->CONNECTING, generation=" + generation);
+
+            oldSocket = socket;
+            socket = null;
+        }
+
+        closeSocket(oldSocket);
+
+        try {
+            Map<String, String> auth = new java.util.HashMap<>();
+            auth.put("ssid", ssid);
+            auth.put("uid", String.valueOf(userId));
+            auth.put("deviceID", deviceID);
+
+            enableSocketLogs();
+            logSocket("connectSocketInternal(): creating socket with auth uid=" + userId);
+
+            Socket newSocket = IO.socket(
+                    URI.create("https://ka.v4rx.me/game"),
+                    IO.Options.builder()
+                            .setReconnection(false)
+                            .setAuth(auth)
+                            .build()
+            );
+
+            synchronized (socketLock) {
+                // A manual disconnect or a newer connection attempt may have
+                // happened while IO.socket() was being created.
+                if (generation != socketGeneration || manualSocketDisconnect) {
+                    logSocket("connectSocketInternal(): stale socket created, closing (generation="
+                            + generation + ", currentGeneration=" + socketGeneration
+                            + ", manualDisconnect=" + manualSocketDisconnect + ")");
+                    closeSocket(newSocket);
+                    return;
+                }
+
+                socket = newSocket;
+            }
+
+            newSocket.on(Socket.EVENT_CONNECT, args -> {
+                synchronized (socketLock) {
+                    if (!isCurrentSocketLocked(newSocket, generation)) {
+                        return;
+                    }
+
+                    socketState = SocketState.CONNECTED;
+                    reconnectAttempts = 0;
+                    reconnectScheduled = false;
+                    socketUnavailableLogged = false;
+                    reconnectHandler.removeCallbacks(reconnectRunnable);
+                }
+
+                Debug.i("Socket connected");
+                logSocket("Socket.EVENT_CONNECT: connected");
+            });
+
+            newSocket.on(Socket.EVENT_DISCONNECT, args -> {
+                boolean shouldReconnect;
+
+                synchronized (socketLock) {
+                    if (!isCurrentSocketLocked(newSocket, generation)) {
+                        return;
+                    }
+
+                    socket = null;
+                    socketState = SocketState.DISCONNECTED;
+                    shouldReconnect = !manualSocketDisconnect;
+                }
+
+                Debug.i("Socket disconnected");
+                logSocket("Socket.EVENT_DISCONNECT: disconnected, shouldReconnect=" + shouldReconnect);
+
+                if (shouldReconnect) {
+                    scheduleReconnect();
+                }
+            });
+
+            newSocket.on(Socket.EVENT_CONNECT_ERROR, args -> {
+                boolean shouldReconnect;
+
+                synchronized (socketLock) {
+                    if (!isCurrentSocketLocked(newSocket, generation)) {
+                        return;
+                    }
+
+                    socket = null;
+                    socketState = SocketState.DISCONNECTED;
+                    shouldReconnect = !manualSocketDisconnect;
+                }
+
+                Debug.e("Socket connect error: "
+                        + (args != null && args.length > 0 ? args[0] : "unknown error"));
+                logSocket("Socket.EVENT_CONNECT_ERROR: "
+                        + (args != null && args.length > 0 ? String.valueOf(args[0]) : "unknown error")
+                        + ", shouldReconnect=" + shouldReconnect);
+
+                closeSocket(newSocket);
+
+                if (shouldReconnect) {
+                    scheduleReconnect();
+                }
+            });
+
+            synchronized (socketLock) {
+                if (!isCurrentSocketLocked(newSocket, generation)
+                        || socketState != SocketState.CONNECTING) {
+                    return;
+                }
+            }
+
+            newSocket.connect();
+            logSocket("connectSocketInternal(): connect() called");
+
+        } catch (Exception e) {
+            synchronized (socketLock) {
+                if (generation == socketGeneration) {
+                    socket = null;
+                    socketState = SocketState.DISCONNECTED;
+                }
+            }
+
+            Debug.e("Failed to connect socket: " + e.getMessage(), e);
+            logSocketError("connectSocketInternal(): failed to connect", e);
+            scheduleReconnect();
+        }
+    }
+
+    private boolean isCurrentSocketLocked(Socket candidate, long generation) {
+        return socket == candidate && socketGeneration == generation;
+    }
+
+
+    private static void enableSocketLogs() {
+        Logger logger = Logger.getLogger("io.socket");
+
+        logger.setLevel(Level.FINEST);
+
+        for (var handler : Logger.getLogger("").getHandlers()) {
+            handler.setLevel(Level.FINEST);
+        }
+    }
+
+    private void closeSocket(Socket target) {
+        if (target == null) {
+            return;
+        }
+
+        try {
+            logSocket("closeSocket(): closing socket instance");
+            target.off();
+            target.disconnect();
+        } catch (Exception e) {
+            Debug.e("Error while closing socket: " + e.getMessage(), e);
+            logSocketError("closeSocket(): error while closing socket", e);
+        }
+    }
+
+    /**
+     * Explicitly disconnects and disables automatic reconnection.
+     */
+    public void disconnectSocket() {
+        Socket oldSocket;
+
+        synchronized (socketLock) {
+            manualSocketDisconnect = true;
+            socketGeneration++;
+
+            reconnectHandler.removeCallbacks(reconnectRunnable);
+            reconnectScheduled = false;
+            reconnectAttempts = 0;
+
+            socketState = SocketState.DISCONNECTED;
+            oldSocket = socket;
+            socket = null;
+        }
+
+        closeSocket(oldSocket);
+        logSocket("disconnectSocket(): manual disconnect requested");
+    }
+
+    public void reconnectSocket() {
+        connectSocket();
+    }
+
+    private void scheduleReconnect() {
+        synchronized (socketLock) {
+            if (manualSocketDisconnect || !stayOnline || ssid.isEmpty()) {
+                logSocket("scheduleReconnect(): skipped, manualDisconnect=" + manualSocketDisconnect
+                        + ", stayOnline=" + stayOnline + ", hasSsid=" + !ssid.isEmpty());
+                return;
+            }
+
+            if (socketState == SocketState.CONNECTED
+                    || socketState == SocketState.CONNECTING
+                    || socketState == SocketState.RECONNECT_WAIT) {
+                logSocket("scheduleReconnect(): skipped, state=" + socketState);
+                return;
+            }
+
+            if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+                Debug.e("Socket reconnect: max attempts reached, giving up");
+                logSocket("scheduleReconnect(): max attempts reached, giving up");
+                return;
+            }
+
+            if (reconnectScheduled) {
+                logSocket("scheduleReconnect(): skipped, already scheduled");
+                return;
+            }
+
+            long delay;
+
+            if (BuildConfig.DEBUG) {
+                delay = DEBUG_RECONNECT_DELAY_MS;
+            } else {
+                delay = Math.min(
+                        RECONNECT_DELAY_MS * (1L << Math.min(reconnectAttempts, 5)),
+                        MAX_RECONNECT_DELAY_MS
+                );
+
+                // Jitter prevents many clients from reconnecting at exactly
+                // the same moment after a server/network outage.
+                delay += java.util.concurrent.ThreadLocalRandom.current()
+                        .nextLong(Math.max(1, delay / 5));
+            }
+
+            socketState = SocketState.RECONNECT_WAIT;
+            reconnectScheduled = true;
+
+            Debug.i("Scheduling socket reconnect in " + delay + "ms (next attempt "
+                    + (reconnectAttempts + 1) + "/" + MAX_RECONNECT_ATTEMPTS + ")");
+            logSocket("scheduleReconnect(): delay=" + delay + "ms, nextAttempt="
+                    + (reconnectAttempts + 1) + "/" + MAX_RECONNECT_ATTEMPTS);
+
+            reconnectHandler.postDelayed(reconnectRunnable, delay);
+        }
+    }
+
+    public void onSocketEvent(String event, Emitter.Listener listener) {
+        Socket currentSocket = socket;
+        if (currentSocket != null) {
+            currentSocket.on(event, listener);
+        }
+    }
+
+    public void offSocketEvent(String event) {
+        Socket currentSocket = socket;
+        if (currentSocket != null) {
+            currentSocket.off(event);
+        }
+    }
+
+    public boolean isSocketConnected() {
+        Socket currentSocket = socket;
+        return currentSocket != null && currentSocket.connected();
+    }
+
+    public String getSocketConnectionStateLabel() {
+        synchronized (socketLock) {
+            if (!stayOnline) {
+                return "OFFLINE";
+            }
+
+            if (manualSocketDisconnect) {
+                return "MANUAL_DISCONNECT";
+            }
+
+            Socket currentSocket = socket;
+
+            if (currentSocket != null && currentSocket.connected()) {
+                return "CONNECTED";
+            }
+
+            if (currentSocket == null) {
+                if (socketState == SocketState.CONNECTING || socketState == SocketState.RECONNECT_WAIT) {
+                    return "DISCONNECTED";
+                }
+                return socketState.name();
+            }
+
+            return socketState.name();
+        }
+    }
+
+    private boolean ensureSocketConnectedForNotify() {
+        if (isSocketConnected()) {
+            socketUnavailableLogged = false;
+            return true;
+        }
+
+        if (!socketUnavailableLogged) {
+            Debug.i("Socket is not connected; reconnect will be attempted.");
+            socketUnavailableLogged = true;
+        }
+
+        boolean shouldStartConnection = false;
+
+        synchronized (socketLock) {
+            if (!manualSocketDisconnect && stayOnline && !ssid.isEmpty()
+                    && socketState == SocketState.DISCONNECTED) {
+                shouldStartConnection = true;
+            }
+        }
+
+        if (shouldStartConnection) {
+            connectSocketInternal();
+        }
+
+        return false;
+    }
+
+    public boolean socketPlayingNotify(String hash, String mods) {
+        if (!ensureSocketConnectedForNotify()) {
+            return false;
+        }
+        JSONObject data;
+        try {
+            data = new JSONObject();
+            data.put("ssid", ssid);
+            data.put("userId", userId);
+            data.put("hash", hash);
+            data.put("timestamp", System.currentTimeMillis());
+            data.put("mods", mods);
+        } catch (JSONException e) {
+            return false;
+        }
+        Socket currentSocket = socket;
+        if (currentSocket == null || !currentSocket.connected()) return false;
+        currentSocket.emit("playing", data);
+        return true;
+    }
+
+    public boolean socketSubmitNotify(String hash) {
+        if (!ensureSocketConnectedForNotify()) {
+            return false;
+        }
+        JSONObject data;
+        try {
+            data = new JSONObject();
+            data.put("ssid", ssid);
+            data.put("userId", userId);
+            data.put("hash", hash);
+            data.put("timestamp", System.currentTimeMillis());
+        } catch (JSONException e) {
+            return false;
+        }
+        Socket currentSocket = socket;
+        if (currentSocket == null || !currentSocket.connected()) return false;
+        currentSocket.emit("submit", data);
+        return true;
+    }
+
+    public boolean socketPauseNotify(String hash, float beatmapTime) {
+        if (!ensureSocketConnectedForNotify()) {
+            return false;
+        }
+        JSONObject data;
+        try {
+            data = new JSONObject();
+            data.put("ssid", ssid);
+            data.put("userId", userId);
+            data.put("hash", hash);
+            data.put("timestamp", System.currentTimeMillis());
+            data.put("beatmapTime", beatmapTime);
+        } catch (JSONException e) {
+            return false;
+        }
+        Socket currentSocket = socket;
+        if (currentSocket == null || !currentSocket.connected()) return false;
+        currentSocket.emit("pause", data);
+        return true;
+    }
+
+    public boolean socketFailNotify(String hash, float beatmapTime) {
+        if (!ensureSocketConnectedForNotify()) {
+            return false;
+        }
+        JSONObject data;
+        try {
+            data = new JSONObject();
+            data.put("ssid", ssid);
+            data.put("userId", userId);
+            data.put("hash", hash);
+            data.put("timestamp", System.currentTimeMillis());
+            data.put("beatmapTime", beatmapTime);
+        } catch (JSONException e) {
+            return false;
+        }
+        Socket currentSocket = socket;
+        if (currentSocket == null || !currentSocket.connected()) return false;
+        currentSocket.emit("fail", data);
+        return true;
+    }
+
+    public boolean socketLeftNotify(String hash, float beatmapTime) {
+        if (!ensureSocketConnectedForNotify()) {
+            return false;
+        }
+        JSONObject data;
+        try {
+            data = new JSONObject();
+            data.put("ssid", ssid);
+            data.put("userId", userId);
+            data.put("hash", hash);
+            data.put("timestamp", System.currentTimeMillis());
+            data.put("beatmapTime", beatmapTime);
+        } catch (JSONException e) {
+            return false;
+        }
+        Socket currentSocket = socket;
+        if (currentSocket == null || !currentSocket.connected()) return false;
+        currentSocket.emit("left", data);
+        return true;
+    }
+
+    public boolean socketSkipNotify(String hash, float difference) {
+        if (!ensureSocketConnectedForNotify()) {
+            return false;
+        }
+        JSONObject data;
+        try {
+            data = new JSONObject();
+            data.put("ssid", ssid);
+            data.put("userId", userId);
+            data.put("hash", hash);
+            data.put("timestamp", System.currentTimeMillis());
+            data.put("difference", difference);
+        } catch (JSONException e) {
+            return false;
+        }
+        Socket currentSocket = socket;
+        if (currentSocket == null || !currentSocket.connected()) return false;
+        currentSocket.emit("skip", data);
+        return true;
     }
 
     private ArrayList<String> sendRequest(PostBuilder post, String url) throws OnlineManagerException {
@@ -144,6 +722,7 @@ public class OnlineManager {
                         escapeHTMLSpecialCharacters(addSlashes(String.valueOf(password).trim())) + "taikotaiko"
                 ));
         post.addParam("version", onlineVersion);
+        post.addParam("deviceID", Config.getAndroidDeviceID());
 
         ArrayList<String> response = sendRequest(post, endpoint + "login.php");
 
@@ -177,6 +756,7 @@ public class OnlineManager {
         Bundle bParams = new Bundle();
         bParams.putString(FirebaseAnalytics.Param.METHOD, "ingame");
         GlobalManager.getInstance().getMainActivity().getAnalytics().logEvent(FirebaseAnalytics.Event.LOGIN, bParams);
+        connectSocket();
 
         return true;
     }
