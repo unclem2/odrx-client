@@ -121,17 +121,6 @@ android {
             }
         }
 
-        unstable {
-            matchingFallbacks = ['debug']
-            debuggable true
-            resValue "string", "app_name", "osu!droid-relax-unstable"
-            applicationIdSuffix '.relax.unstable'
-            signingConfig signingConfigs.debug
-            firebaseCrashlytics {
-                mappingFileUploadEnabled false
-            }
-        }
-
         pre_release {
             matchingFallbacks = ['release']
             resValue "string", "app_name", "osu!droid-relax-pre"
@@ -159,7 +148,6 @@ android {
         // We need to add the Room schemas not as a *test* resource, but as a build asset.
         // See https://github.com/robolectric/robolectric/issues/3928#issuecomment-395309991 for more details.
         debug.assets.srcDirs += files("$projectDir/schemas".toString())
-        unstable.assets.srcDirs += files("$projectDir/schemas".toString())
         release.assets.srcDirs += files("$projectDir/schemas".toString())
         pre_release.assets.srcDirs += files("$projectDir/schemas".toString())
     }
