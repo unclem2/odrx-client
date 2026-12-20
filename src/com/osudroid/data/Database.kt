@@ -83,7 +83,7 @@ object DatabaseManager {
      */
     @JvmStatic
     val databasePath: String
-        get() = "${Config.getCorePath()}databases/room-rx${BuildConfig.BUILD_TYPE}.db"
+        get() = "${Config.getCorePath()}databases/room-relax-${BuildConfig.BUILD_TYPE}.db"
 
     private lateinit var database: DroidDatabase
 
@@ -100,6 +100,7 @@ object DatabaseManager {
     @JvmStatic
     fun load(context: Context) {
 
+        migrateRenamedDatabase()
         wasResetDueToDowngrade = backUpDatabaseIfDowngraded()
 
         // Be careful when changing the database name, it may cause data loss.
@@ -137,6 +138,37 @@ object DatabaseManager {
                 )
                 .addButton("OK", clickListener = MessageDialog::dismiss)
                 .show()
+        }
+    }
+
+    /**
+     * The path of the database file from before it was renamed to [databasePath].
+     */
+    private val legacyDatabasePath: String
+        get() = "${Config.getCorePath()}databases/room-rx${BuildConfig.BUILD_TYPE}.db"
+
+    /**
+     * Renames the database file from [legacyDatabasePath] to [databasePath] so that data stored under the old
+     * name survives the rename. Does nothing if the database already exists under the new name.
+     */
+    internal fun migrateRenamedDatabase() {
+        val newFile = File(databasePath)
+
+        if (newFile.exists()) {
+            return
+        }
+
+        if (!File(legacyDatabasePath).exists()) {
+            return
+        }
+
+        // The journal files may hold data that hasn't been checkpointed into the main database file yet.
+        for (suffix in arrayOf("", "-wal", "-shm", "-journal")) {
+            val oldFile = File(legacyDatabasePath + suffix)
+
+            if (oldFile.exists() && !oldFile.renameTo(File(databasePath + suffix))) {
+                Log.e("DatabaseManager", "Failed to migrate ${oldFile.name} to the new database name")
+            }
         }
     }
 
