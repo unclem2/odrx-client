@@ -72,7 +72,7 @@ class ScoreMultiplierCalculatorTest {
     @Test
     fun `HalfTime and CustomSpeed combination is clamped to the lower bound`() {
         // combined rate = 0.75 * 0.5 = 0.375
-        // rateMultiplier(0.375) = 0.375 * 1.5 - 0.5 = 0.0625, clamped to 0.1
+        // halfTimeMultiplier(0.375) = 0.35 * 1.4 - 0.5 = -0.01, clamped to 0.1
         Assert.assertEquals(
             0.1,
             ScoreMultiplierCalculator().calculateFor(listOf(ModHalfTime(), ModCustomSpeed(0.5f))),
