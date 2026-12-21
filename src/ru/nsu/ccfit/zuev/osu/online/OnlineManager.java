@@ -1013,7 +1013,7 @@ public class OnlineManager {
     }
 
     public RankedStatus getBeatmapStatus(String md5) throws OnlineManagerException {
-        var builder = new Request.Builder().url("https://osu.direct/api/v2/md5/" + md5);
+        var builder = new Request.Builder().url("https://v4rx.me/api/v2/md5/" + md5);
         var request = builder.build();
 
         try (var response = client.newCall(request).execute()) {
